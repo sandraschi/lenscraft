@@ -1,9 +1,12 @@
 //! Main egui workstation for LensCraft following CRAFT_MENU_BAR_STANDARD & EGUI_DESKTOP_UI_AND_PARITY.
 use crate::help::{HelpTab, HelpWindows, PaletteAction};
+use crate::onboard::{Onboarding, Outcome};
 use crate::theme::{
-    apply_craft_style, card_frame, primary_button, status_dot, theme_toggle_button, verdict_badge,
-    ACCENT_GOLD, INFO_BLUE, OK_GREEN, WARN_AMBER,
+    apply_craft_style, card_frame, primary_button, status_dot, verdict_badge, ACCENT_GOLD,
+    INFO_BLUE, OK_GREEN, WARN_AMBER,
 };
+use crate::visit_board::{AddDraft, BoardUi};
+use craft_biz_ui::skins::{self, SkinId, SkinState};
 use egui::{Color32, Context, CornerRadius, Key, Modifiers, RichText, ScrollArea, Stroke, Vec2};
 use lenscraft_core::{
     answer_followup, build_wikidata_pack, explain, fetch_floorplan_image_bytes, ground_result,
@@ -14,12 +17,16 @@ use lenscraft_core::{
     OllamaHttp, OverpassHttp, PreparedImage, QaTurn, SpeechMcpHttp, VenueCandidate, WorldDb,
     DEFAULT_MODEL, DEFAULT_WORLD_DB_PATH, KHM_QID,
 };
+use lenscraft_core::{find_museum, setup_path, LensSetup};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 pub struct LensApp {
-    dark_mode: bool,
+    skin: SkinState,
+    board: BoardUi,
+    onboard: Onboarding,
+    setup: LensSetup,
     show_photo_pane: bool,
     show_candidates_pane: bool,
     show_guide_pane: bool,
@@ -69,9 +76,26 @@ pub struct LensApp {
 
 impl LensApp {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
+        // Fonts and spacing from the craft style; colours come from the skin engine.
         apply_craft_style(&cc.egui_ctx, true);
-        Self {
-            dark_mode: true,
+        // The shared kanban draws in a "semibold" family that only exists after this;
+        // without it the Visit Board panics on its first card (found by the UI test).
+        craft_biz_ui::theme::install_fonts(&cc.egui_ctx);
+        let skin = SkinState::load("lenscraft");
+        skin.apply_to_ctx(&cc.egui_ctx);
+        let saved = LensSetup::load(&setup_path());
+        let setup_note = match &saved {
+            Err(e) => Some(format!("Setup file unreadable ({e}); using defaults.")),
+            Ok(_) => None,
+        };
+        let saved = saved.ok().flatten();
+        let onboard = Onboarding::new(saved.as_ref());
+        let setup = saved.unwrap_or_default();
+        let mut app = Self {
+            skin,
+            board: BoardUi::load(),
+            onboard,
+            setup: setup.clone(),
             show_photo_pane: true,
             show_candidates_pane: true,
             show_guide_pane: true,
@@ -110,7 +134,58 @@ impl LensApp {
             floorplan_tex_dirty: false,
             selected_room_name: String::new(),
             selected_room_world: None,
+        };
+        app.apply_setup(&setup);
+        if let Some(note) = setup_note {
+            app.status_msg = note;
         }
+        app
+    }
+
+    /// Take over the first-run answers: model, language and home museum as the place.
+    fn apply_setup(&mut self, setup: &LensSetup) {
+        self.model = setup.model.clone();
+        self.language = setup.language.clone();
+        if let Some(m) = setup.home_museum.as_deref().and_then(find_museum) {
+            self.place = m.name.to_string();
+            self.lat_text = format!("{:.4}", m.lat);
+            self.lon_text = format!("{:.4}", m.lon);
+        }
+        self.setup = setup.clone();
+    }
+
+    fn current_setup(&self) -> LensSetup {
+        LensSetup {
+            model: self.model.clone(),
+            language: self.language.clone(),
+            ..self.setup.clone()
+        }
+    }
+
+    /// Prefill the visit board with the current top candidate (into "Seen").
+    fn add_current_to_board(&mut self) {
+        let Some(top) = self
+            .identify_res
+            .as_ref()
+            .and_then(|r| r.candidates.first())
+        else {
+            self.status_msg = "Identify a photo first.".to_string();
+            return;
+        };
+        let qid = self
+            .grounding
+            .as_ref()
+            .filter(|g| g.creator_confirmed)
+            .map(|g| g.qid.clone())
+            .unwrap_or_default();
+        self.board.prefill_add(AddDraft {
+            column: "seen".to_string(),
+            title: top.title.clone(),
+            creator: top.creator.clone(),
+            museum: self.place.clone(),
+            qid,
+            note: String::new(),
+        });
     }
 
     fn parsed_coords(&self) -> (Option<f64>, Option<f64>) {
@@ -560,6 +635,9 @@ impl LensApp {
         if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::F8)) {
             self.run_explain(LengthPreset::Standard3m);
         }
+        if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::F9)) {
+            self.board.open = !self.board.open;
+        }
     }
 
     fn draw_menu_bar(&mut self, ctx: &Context, ui: &mut egui::Ui) {
@@ -644,24 +722,31 @@ impl LensApp {
                     ui.close();
                 }
                 ui.separator();
-                ui.menu_button("Interface Theme", |ui| {
-                    if ui
-                        .selectable_label(self.dark_mode, "Dark (High Contrast)")
-                        .clicked()
-                    {
-                        self.dark_mode = true;
-                        apply_craft_style(ctx, true);
+                ui.menu_button("Skin", |ui| {
+                    for id in SkinId::ALL {
+                        if ui
+                            .selectable_label(self.skin.skin == id, id.label())
+                            .clicked()
+                        {
+                            self.skin.select(id);
+                            ui.close();
+                        }
+                    }
+                    ui.separator();
+                    if ui.button("Toggle Daylight / dark").clicked() {
+                        self.skin.toggle_daylight();
                         ui.close();
                     }
-                    if ui
-                        .selectable_label(!self.dark_mode, "Light (High Contrast)")
-                        .clicked()
-                    {
-                        self.dark_mode = false;
-                        apply_craft_style(ctx, false);
+                    if ui.button("More skin settings... (Ctrl+,)").clicked() {
+                        self.help.show_preferences = true;
                         ui.close();
                     }
                 });
+                ui.separator();
+                if ui.button("Visit Board (F9)").clicked() {
+                    self.board.open = true;
+                    ui.close();
+                }
             });
 
             // Domain Menus: Lens, Packs
@@ -769,6 +854,10 @@ impl LensApp {
                     ui.close();
                 }
                 ui.separator();
+                if ui.button("First-run Setup...").clicked() {
+                    self.onboard.reopen(self.current_setup());
+                    ui.close();
+                }
                 if ui.button("Getting Started...").clicked() {
                     self.help.open_help(HelpTab::GetStarted);
                     ui.close();
@@ -806,8 +895,8 @@ impl LensApp {
 
             // Right-aligned status dot + zoom pill + vector theme toggle
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if theme_toggle_button(ui, &mut self.dark_mode) {
-                    apply_craft_style(ctx, self.dark_mode);
+                if skins::theme_toggle_button(ui, self.skin.skin == SkinId::DaylightStudio) {
+                    self.skin.toggle_daylight();
                 }
                 let zoom_pct = (ctx.zoom_factor() * 100.0).round() as i32;
                 if ui.button(format!("{zoom_pct}%")).clicked() {
@@ -834,10 +923,7 @@ impl LensApp {
             PaletteAction::GroundWork => self.run_ground(),
             PaletteAction::Explain3m => self.run_explain(LengthPreset::Standard3m),
             PaletteAction::SpeakGuide => self.run_speak(),
-            PaletteAction::ToggleTheme => {
-                self.dark_mode = !self.dark_mode;
-                apply_craft_style(ctx, self.dark_mode);
-            }
+            PaletteAction::ToggleTheme => self.skin.toggle_daylight(),
             PaletteAction::ResetZoom => ctx.set_zoom_factor(1.0),
             PaletteAction::OpenHelp => self.help.open_help(HelpTab::GetStarted),
             PaletteAction::OpenShortcuts => self.help.show_shortcuts = true,
@@ -848,7 +934,9 @@ impl LensApp {
 impl eframe::App for LensApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        self.skin.apply_to_ctx(&ctx);
         self.handle_shortcuts(&ctx);
+        let mut add_to_board = false;
 
         egui::Panel::top("lens_menubar").show(ui, |ui| {
             self.draw_menu_bar(&ctx, ui);
@@ -1072,6 +1160,24 @@ impl eframe::App for LensApp {
                 }
             }
             egui::CentralPanel::default().show(ui, |ui| {
+                // Skin backdrop, only inside the central panel (as in devcraft).
+                let animate = self.skin.animate_backdrop && self.skin.backdrop.animated();
+                let time = if animate {
+                    ui.ctx().input(|i| i.time) as f32
+                } else {
+                    skins::FROZEN_BACKDROP_TIME
+                };
+                skins::paint_backdrop(
+                    ui,
+                    &self.skin.palette(),
+                    self.skin.backdrop,
+                    time,
+                    0.5,
+                    self.skin.backdrop_intensity,
+                );
+                if animate {
+                    ui.ctx().request_repaint_after(std::time::Duration::from_millis(120));
+                }
                 ui.heading("Candidates & Grounding");
                 ui.add_space(4.0);
                 ScrollArea::vertical()
@@ -1090,7 +1196,17 @@ impl eframe::App for LensApp {
                         }
                         if let Some(ref res) = self.identify_res {
                             card_frame(ui, OK_GREEN, |ui| {
-                                verdict_badge(ui, res.verdict, res.basis);
+                                ui.horizontal(|ui| {
+                                    verdict_badge(ui, res.verdict, res.basis);
+                                    if !res.candidates.is_empty()
+                                        && ui
+                                            .button("Add to Visit Board")
+                                            .on_hover_text("Review and add the top candidate (F9 opens the board)")
+                                            .clicked()
+                                    {
+                                        add_to_board = true;
+                                    }
+                                });
                                 ui.small(format!("subject: {} ({} ms)", res.subject_type, res.elapsed_ms));
                                 ui.add_space(4.0);
                                 ui.label(&res.description);
@@ -1159,10 +1275,7 @@ impl eframe::App for LensApp {
                 .open(&mut open)
                 .collapsible(false)
                 .show(&ctx, |ui| {
-                    ui.checkbox(&mut self.dark_mode, "Dark Mode");
-                    if ui.button("Apply Theme").clicked() {
-                        apply_craft_style(&ctx, self.dark_mode);
-                    }
+                    skins::skin_settings_card(ui, &mut self.skin);
                     ui.label("Default Ollama Model:");
                     ui.text_edit_singleline(&mut self.model);
                     ui.label("Default Language:");
@@ -1173,6 +1286,24 @@ impl eframe::App for LensApp {
 
         if let Some(act) = self.help.draw(&ctx) {
             self.apply_palette_action(&ctx, act);
+        }
+        if add_to_board {
+            self.add_current_to_board();
+        }
+        if let Some(msg) = self.board.show(&ctx) {
+            self.status_msg = msg;
+        }
+        match self.onboard.show(&ctx, &mut self.skin) {
+            Outcome::Finished(setup) => {
+                self.apply_setup(&setup);
+                self.status_msg = format!("Setup saved to {}.", setup_path().display());
+            }
+            Outcome::Skipped => {
+                self.status_msg =
+                    "Setup skipped for this session; Help > First-run Setup opens it again."
+                        .to_string();
+            }
+            Outcome::None => {}
         }
 
         if self.show_museums {

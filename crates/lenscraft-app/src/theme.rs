@@ -2,7 +2,7 @@
 //! following EGUI_DESKTOP_UI_AND_PARITY.md.
 use egui::{
     Align, Color32, Context, CornerRadius, FontFamily, FontId, Frame, Layout, Margin, RichText,
-    Stroke, StrokeKind, TextStyle, Ui, Vec2, Visuals,
+    Stroke, TextStyle, Ui, Vec2, Visuals,
 };
 use lenscraft_core::{Basis, Verdict};
 
@@ -179,39 +179,4 @@ pub fn verdict_badge(ui: &mut Ui, verdict: Verdict, basis: Basis) {
     });
 }
 
-/// Vector-painted Sun / Crescent Moon theme toggle button.
-pub fn theme_toggle_button(ui: &mut Ui, dark_mode: &mut bool) -> bool {
-    let size = Vec2::new(28.0, 24.0);
-    let (rect, resp) = ui.allocate_exact_size(size, egui::Sense::click());
-    if ui.is_rect_visible(rect) {
-        let visuals = ui.style().interact(&resp);
-        ui.painter().rect(
-            rect,
-            CornerRadius::same(6),
-            visuals.bg_fill,
-            visuals.bg_stroke,
-            StrokeKind::Inside,
-        );
-        let c = rect.center();
-        if *dark_mode {
-            let sun = Color32::from_rgb(251, 191, 36);
-            ui.painter().circle_filled(c, 4.2, sun);
-            for k in 0..8 {
-                let a = (k as f32) * std::f32::consts::TAU / 8.0;
-                let dir = Vec2::new(a.cos(), a.sin());
-                ui.painter()
-                    .line_segment([c + dir * 6.2, c + dir * 8.8], Stroke::new(1.5, sun));
-            }
-        } else {
-            let moon = Color32::from_rgb(51, 65, 85);
-            ui.painter().circle_filled(c, 6.0, moon);
-            ui.painter()
-                .circle_filled(c + Vec2::new(2.8, -2.0), 5.0, visuals.bg_fill);
-        }
-    }
-    let clicked = resp.on_hover_text("Toggle Dark / Light theme").clicked();
-    if clicked {
-        *dark_mode = !*dark_mode;
-    }
-    clicked
-}
+// The Sun / Moon toggle now comes from craft_biz_ui::skins::theme_toggle_button.

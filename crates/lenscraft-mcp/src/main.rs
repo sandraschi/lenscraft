@@ -151,8 +151,41 @@ enum Cmd {
         #[arg(long)]
         json: bool,
     },
+    /// Visit board: works you want to see, have seen, love, or want to look up
+    Board {
+        #[command(subcommand)]
+        action: BoardCmd,
+    },
     /// Run the MCP stdio server
     Mcp,
+}
+
+#[derive(Subcommand)]
+enum BoardCmd {
+    /// List cards, optionally one column (want, seen, favourite, lookup)
+    List {
+        #[arg(long)]
+        column: Option<String>,
+    },
+    /// Add a work to a column
+    Add {
+        title: String,
+        #[arg(long, default_value = "")]
+        creator: String,
+        #[arg(long, default_value = "")]
+        museum: String,
+        /// Wikidata id, e.g. Q15293656
+        #[arg(long)]
+        qid: Option<String>,
+        #[arg(long, default_value = "want")]
+        column: String,
+        #[arg(long, default_value = "")]
+        note: String,
+    },
+    /// Move a card to another column
+    Move { id: String, column: String },
+    /// Remove a card
+    Remove { id: String },
 }
 
 fn err_value(op: &str, e: &LensError) -> Value {
@@ -447,6 +480,65 @@ fn emit_error(v: &Value, as_json: bool) -> i32 {
     1
 }
 
+/// Visit board actions shared by the CLI and the MCP tools. Every change is saved.
+fn run_board(action: &str, args: &Value) -> Value {
+    let op = format!("lens_board_{action}");
+    let path = lenscraft_core::default_board_path();
+    let mut board = match lenscraft_core::VisitBoard::load(&path) {
+        Ok(b) => b,
+        Err(e) => return err_value(&op, &e),
+    };
+    let s = |k: &str| {
+        args.get(k)
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string()
+    };
+    let changed = match action {
+        "list" => {
+            let col = s("column");
+            if !col.is_empty() && lenscraft_core::column_title(&col).is_none() {
+                return invalid(&op, format!("unknown column '{col}'"));
+            }
+            let cards: Vec<&lenscraft_core::VisitCard> = board
+                .cards
+                .iter()
+                .filter(|c| col.is_empty() || c.column == col)
+                .collect();
+            return json!({"board": path.display().to_string(), "count": cards.len(), "cards": cards});
+        }
+        "add" => {
+            let qid = s("qid");
+            let column = match s("column") {
+                c if c.is_empty() => "want".to_string(),
+                c => c,
+            };
+            board
+                .add(&lenscraft_core::NewVisit {
+                    column: &column,
+                    title: &s("title"),
+                    creator: &s("creator"),
+                    museum: &s("museum"),
+                    qid: Some(qid.as_str()).filter(|q| !q.is_empty()),
+                    note: &s("note"),
+                })
+                .map(|c| json!({"added": c}))
+        }
+        "move" => board
+            .move_card(&s("id"), &s("column"), None)
+            .map(|()| json!({"moved": s("id"), "column": s("column")})),
+        "remove" => board.remove(&s("id")).map(|c| json!({"removed": c})),
+        other => return invalid(&op, format!("unknown board action '{other}'")),
+    };
+    match changed {
+        Ok(out) => match board.save(&path) {
+            Ok(()) => out,
+            Err(e) => err_value(&op, &e),
+        },
+        Err(e) => err_value(&op, &e),
+    }
+}
+
 fn tools_list() -> Value {
     json!([
         {
@@ -539,6 +631,41 @@ fn tools_list() -> Value {
                 },
                 "required": ["out"]
             }
+        },
+        {
+            "name": "lens_board_list",
+            "description": "List the visit board (columns want, seen, favourite, lookup), optionally one column.",
+            "inputSchema": {"type": "object", "properties": {"column": {"type": "string"}}}
+        },
+        {
+            "name": "lens_board_add",
+            "description": "Add a work to the visit board. column defaults to want; qid (Wikidata) must be unique on the board.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "title": {"type": "string"},
+                    "creator": {"type": "string"},
+                    "museum": {"type": "string"},
+                    "qid": {"type": "string"},
+                    "column": {"type": "string", "enum": ["want", "seen", "favourite", "lookup"]},
+                    "note": {"type": "string"}
+                },
+                "required": ["title"]
+            }
+        },
+        {
+            "name": "lens_board_move",
+            "description": "Move a visit board card to another column.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {"id": {"type": "string"}, "column": {"type": "string", "enum": ["want", "seen", "favourite", "lookup"]}},
+                "required": ["id", "column"]
+            }
+        },
+        {
+            "name": "lens_board_remove",
+            "description": "Remove a card from the visit board.",
+            "inputSchema": {"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"]}
         }
     ])
 }
@@ -680,6 +807,10 @@ fn call_tool(name: &str, args: &Value) -> Value {
                 invalid("lens_pack", e)
             }
         },
+        "lens_board_list" => run_board("list", args),
+        "lens_board_add" => run_board("add", args),
+        "lens_board_move" => run_board("move", args),
+        "lens_board_remove" => run_board("remove", args),
         other => invalid(other, format!("unknown tool: {other}")),
     };
     let failed = reports_error(&payload);
@@ -938,6 +1069,33 @@ fn main() {
                 i32::from(v.get("ready").and_then(Value::as_bool) != Some(true))
             }
         }
+        Cmd::Board { action } => {
+            let (name, args) = match action {
+                BoardCmd::List { column } => {
+                    ("list", json!({"column": column.unwrap_or_default()}))
+                }
+                BoardCmd::Add {
+                    title,
+                    creator,
+                    museum,
+                    qid,
+                    column,
+                    note,
+                } => (
+                    "add",
+                    json!({"title": title, "creator": creator, "museum": museum, "qid": qid.unwrap_or_default(), "column": column, "note": note}),
+                ),
+                BoardCmd::Move { id, column } => ("move", json!({"id": id, "column": column})),
+                BoardCmd::Remove { id } => ("remove", json!({"id": id})),
+            };
+            let v = run_board(name, &args);
+            if reports_error(&v) {
+                emit_error(&v, true)
+            } else {
+                println!("{v:#}");
+                0
+            }
+        }
         Cmd::Mcp => serve(),
     };
     let _ = std::io::stdout().flush();
@@ -978,6 +1136,41 @@ mod tests {
     }
 
     #[test]
+    fn board_tools_roundtrip_and_refuse_bad_input() {
+        let home = std::env::temp_dir().join(format!("lens-mcp-board-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        std::env::set_var("LENSCRAFT_HOME", &home);
+        let added = call_tool(
+            "lens_board_add",
+            &json!({"title": "The Tower of Babel", "creator": "Pieter Bruegel the Elder", "qid": "Q15293656"}),
+        );
+        assert!(added.get("isError").is_none(), "{added}");
+        let listed = text(&call_tool("lens_board_list", &json!({"column": "want"})));
+        assert!(listed.contains("\"count\":1"), "{listed}");
+        let id = serde_json::from_str::<Value>(&listed)
+            .ok()
+            .and_then(|v| {
+                v.pointer("/cards/0/id")
+                    .and_then(Value::as_str)
+                    .map(str::to_string)
+            })
+            .unwrap_or_default();
+        let moved = call_tool("lens_board_move", &json!({"id": id, "column": "seen"}));
+        assert!(moved.get("isError").is_none(), "{moved}");
+        let dup = call_tool(
+            "lens_board_add",
+            &json!({"title": "Babel again", "qid": "Q15293656"}),
+        );
+        assert_eq!(dup.get("isError"), Some(&Value::Bool(true)));
+        let bad = call_tool("lens_board_move", &json!({"id": id, "column": "attic"}));
+        assert_eq!(bad.get("isError"), Some(&Value::Bool(true)));
+        let removed = call_tool("lens_board_remove", &json!({"id": id}));
+        assert!(removed.get("isError").is_none(), "{removed}");
+        std::env::remove_var("LENSCRAFT_HOME");
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
     fn tool_names_are_client_safe() {
         let tools = tools_list();
         let names: Vec<&str> = tools
@@ -997,7 +1190,11 @@ mod tests {
                 "lens_ground",
                 "lens_explain",
                 "lens_speak",
-                "lens_pack"
+                "lens_pack",
+                "lens_board_list",
+                "lens_board_add",
+                "lens_board_move",
+                "lens_board_remove",
             ]
         );
         assert!(names.iter().all(|n| n

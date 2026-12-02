@@ -51,3 +51,6 @@ status sections and user warnings in nine repos. Full rules:
   (15 or more) or removes 3 or more headings. A removal Sandra asked for passes with
   `Docs-Removal-Approved: <who and why>` in the message. Enable once per clone:
   `git config core.hooksPath .githooks`. Never use `--no-verify`; if a hook blocks you, stop and ask.
+
+## Sibling dependency
+- `lenscraft-app` uses `craft-biz-ui` (kanban board, skin engine) by path from a sibling checkout of `sandraschi/craft-biz` (`D:\Dev\repos\craft-biz`). CI checks it out next to this repo. Call `craft_biz_ui::theme::install_fonts` before drawing a kanban board, or it panics on missing fonts.

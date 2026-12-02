@@ -21,3 +21,9 @@ image.workspace = true
 rfd.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+# Shared craft egui kit: kanban board and skin engine. Sibling checkout of
+# sandraschi/craft-biz (CI checks it out next to this repo). No gantt feature.
+craft-biz-ui = { path = "../../../craft-biz/crates/craft-biz-ui", default-features = false }
+
+[dev-dependencies]
+egui_kittest = "0.37"

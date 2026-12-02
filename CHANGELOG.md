@@ -1,5 +1,24 @@
 # Changelog - lenscraft
 
+## 0.4.0 (unreleased) - visit board, first-run setup, skins (2026-12-02)
+- Visit board: a kanban of works (Want to see / Seen / Favourites / Look up later) on the
+  shared craft-biz-ui board. `lenscraft-core::board` keeps it in `visits.json` in the app data
+  folder (`LENSCRAFT_HOME` or `%LOCALAPPDATA%\lenscraft`); a damaged file is reported and never
+  overwritten. Same functions behind the app (View > Visit Board, F9, "Add to Visit Board" on a
+  result), the CLI (`lenscraft-mcp board list|add|move|remove`) and MCP (`lens_board_list`,
+  `lens_board_add`, `lens_board_move`, `lens_board_remove`). Drag and drop, undo, notes,
+  Wikidata links; a Wikidata id can only be on the board once.
+- First-run setup: a five-step wizard (what it does and does not do, vision model with a real
+  Ollama check, speech with a real speech-mcp check, language, home museum, look). Shown while
+  `setup.json` is missing; "Skip for now" only hides it for the session; Help > First-run Setup
+  opens it again. The home museum becomes the default place.
+- Skins: the shared craft-biz-ui skin engine (9 palettes, card frames, backdrops, Daylight
+  Studio light skin with at least 7:1 contrast) replaces the old dark/light toggle: View > Skin,
+  the Sun/Moon button, and the skin card in Preferences. Saved per user.
+- UI tests (egui_kittest) found two real bugs before release: the board would have panicked
+  on its first card (the kanban font family was never installed), and text fields lacked
+  accessible names. Both fixed.
+- CI: GitHub workflow (Windows and Linux) with the craft-biz sibling checkout.
 ## 0.3.1 (unreleased) - audit of L2-L8 (2026-12-02)
 Live-tested every step against Ollama, Wikidata, Overpass and speech-mcp; fixed what was wrong.
 - Grounding: searched Wikidata for "title + creator" as one label string and took the first

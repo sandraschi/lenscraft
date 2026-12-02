@@ -4,6 +4,7 @@
 //! L2: label-first mode, venue narrowing, Wikidata/Wikipedia grounding, 30s/3m/10m explanations.
 //! L3/L5: sentence-streamed TTS and STT via speech-mcp + grounded follow-up Q&A.
 //! L8: per-museum collection packs (KHM first) with nearest-neighbour matching.
+pub mod board;
 pub mod collection;
 pub mod error;
 pub mod explain;
@@ -13,11 +14,15 @@ pub mod identify;
 pub mod image_prep;
 pub mod museums;
 pub mod qa;
+pub mod setup;
 pub mod speech;
 pub mod venue;
 pub mod vision;
 pub mod worlds;
 
+pub use board::{
+    column_title, data_dir, default_board_path, NewVisit, VisitBoard, VisitCard, BOARD_COLUMNS,
+};
 pub use collection::{
     build_wikidata_pack, compute_signature, hydrate_pack_signatures, load_pack, match_collection,
     save_pack, CollectionItem, CollectionMatch, CollectionPack, KHM_QID,
@@ -40,6 +45,7 @@ pub use identify::{
 pub use image_prep::{prepare_bytes, prepare_file, PreparedImage};
 pub use museums::{find_museum, search_museums, MuseumEntry, MuseumSearchHit, WORLD_MUSEUMS};
 pub use qa::{answer_followup, FollowupAnswer, QaTurn};
+pub use setup::{setup_path, LensSetup};
 pub use speech::{
     split_sentences, synthesize_sentences, SpeechMcpHttp, SpeechTransport, SpokenChunk,
     DEFAULT_SPEECH_URL,

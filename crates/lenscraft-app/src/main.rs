@@ -1,7 +1,9 @@
 //! lenscraft-app: L3 pure-Rust egui desktop workstation over lenscraft-core.
 mod app;
 mod help;
+mod onboard;
 mod theme;
+mod visit_board;
 
 fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
