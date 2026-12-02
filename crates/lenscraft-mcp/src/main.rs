@@ -232,21 +232,33 @@ fn run_explain(
         Ok(i) => i,
         Err(e) => return err_value(op, &e),
     };
+    let place_for_grounding = place.clone();
     let opts = IdentifyOptions {
         model: model.to_string(),
         place,
         language: Some(language.to_string()),
         ..IdentifyOptions::default()
     };
-    let id_res = match identify(&transport, &img, &opts) {
+    let mut id_res = match identify(&transport, &img, &opts) {
         Ok(r) => r,
         Err(e) => return err_value(op, &e),
     };
-    let grounding = HttpKnowledgeClient::new().ok().and_then(|kc| {
-        lenscraft_core::ground_result(&kc, &id_res, language)
-            .ok()
-            .flatten()
-    });
+    let grounding = match HttpKnowledgeClient::new()
+        .and_then(|kc| lenscraft_core::ground_result(&kc, &id_res, language))
+    {
+        Ok(g) => {
+            lenscraft_core::apply_grounding(
+                &mut id_res,
+                g.as_ref(),
+                place_for_grounding.as_deref(),
+            );
+            g
+        }
+        Err(e) => {
+            id_res.notes.push(format!("grounding skipped: {e}"));
+            None
+        }
+    };
     match explain(
         &transport,
         &id_res,
@@ -304,7 +316,7 @@ fn run_pack_build(
     out: &Path,
 ) -> Value {
     let op = "lens_pack";
-    let kc = match HttpKnowledgeClient::new() {
+    let kc = match HttpKnowledgeClient::with_timeout(lenscraft_core::PACK_TIMEOUT) {
         Ok(k) => k,
         Err(e) => return err_value(op, &e),
     };

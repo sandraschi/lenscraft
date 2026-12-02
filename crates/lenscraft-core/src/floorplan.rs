@@ -328,14 +328,20 @@ pub fn fetch_floorplan_image_bytes(url: &str, cache_path: &Path) -> Result<Vec<u
     Ok(bytes)
 }
 
-/// Curated schematic floorplans + verified Commons architectural plan images for flagship museums.
+/// Schematic floorplans over historic Commons plan images for a few flagship museums.
+///
+/// Honest scope: the plan images are real Commons files, but the room rectangles are
+/// schematic (not to scale, positions illustrative). Room numbers are only given where
+/// they are well established (KHM Saal X for Bruegel, Louvre 711 for the Mona Lisa).
+/// Artwork ids were verified against Wikidata on 2026-12-02; the previous ids pointed to
+/// an asteroid, a medical condition and a university.
 pub fn curated_floorplan(slug: &str) -> Option<MuseumFloorplan> {
     let m = find_museum(slug)?;
     match m.slug {
         "khm" => Some(MuseumFloorplan {
             museum_slug: m.slug.to_string(),
             museum_name: m.name.to_string(),
-            source: "commons+curated".to_string(),
+            source: "schematic over historic plan (not to scale)".to_string(),
             levels: vec![
                 FloorLevel {
                     level_id: "1".to_string(),
@@ -347,13 +353,14 @@ pub fn curated_floorplan(slug: &str) -> Option<MuseumFloorplan> {
                             "Room X: Pieter Bruegel the Elder",
                             "X",
                             (0.08, 0.14, 0.24, 0.30),
-                            &["Q153642", "Q167794"],
-                            Some("Q153642"),
+                            // The Tower of Babel, The Hunters in the Snow
+                            &["Q15293656", "Q500985"],
+                            Some("Q15293656"),
                         ),
                         rect_room(
                             "khm-xi",
-                            "Room XI: Rubens & Van Dyck",
-                            "XI",
+                            "Rubens & Van Dyck",
+                            "",
                             (0.36, 0.14, 0.26, 0.30),
                             &[],
                             None,
@@ -361,7 +368,7 @@ pub fn curated_floorplan(slug: &str) -> Option<MuseumFloorplan> {
                         rect_room(
                             "khm-it",
                             "Italian Renaissance (Caravaggio, Titian)",
-                            "V",
+                            "",
                             (0.66, 0.14, 0.26, 0.30),
                             &[],
                             None,
@@ -369,7 +376,7 @@ pub fn curated_floorplan(slug: &str) -> Option<MuseumFloorplan> {
                         rect_room(
                             "khm-nl",
                             "Dutch & Flemish Masters (Vermeer)",
-                            "XII",
+                            "",
                             (0.08, 0.56, 0.84, 0.28),
                             &[],
                             None,
@@ -384,7 +391,7 @@ pub fn curated_floorplan(slug: &str) -> Option<MuseumFloorplan> {
                         rect_room(
                             "khm-ant",
                             "Egyptian & Near Eastern",
-                            "0.1",
+                            "",
                             (0.06, 0.12, 0.38, 0.72),
                             &[],
                             None,
@@ -392,9 +399,10 @@ pub fn curated_floorplan(slug: &str) -> Option<MuseumFloorplan> {
                         rect_room(
                             "khm-kk",
                             "Kunstkammer (Cellini Saliera)",
-                            "0.2",
+                            "",
                             (0.52, 0.12, 0.42, 0.72),
-                            &["Q698448"],
+                            // Cellini Salt Cellar
+                            &["Q697208"],
                             None,
                         ),
                     ],
@@ -404,7 +412,7 @@ pub fn curated_floorplan(slug: &str) -> Option<MuseumFloorplan> {
         "louvre" => Some(MuseumFloorplan {
             museum_slug: m.slug.to_string(),
             museum_name: m.name.to_string(),
-            source: "commons+curated".to_string(),
+            source: "schematic over historic plan (not to scale)".to_string(),
             levels: vec![FloorLevel {
                 level_id: "1".to_string(),
                 label: "Level 1 (Denon, Sully & Richelieu)".to_string(),
@@ -440,7 +448,7 @@ pub fn curated_floorplan(slug: &str) -> Option<MuseumFloorplan> {
         "british-museum" => Some(MuseumFloorplan {
             museum_slug: m.slug.to_string(),
             museum_name: m.name.to_string(),
-            source: "commons+curated".to_string(),
+            source: "schematic over historic plan (not to scale)".to_string(),
             levels: vec![
                 FloorLevel {
                     level_id: "0".to_string(),
@@ -477,7 +485,7 @@ pub fn curated_floorplan(slug: &str) -> Option<MuseumFloorplan> {
         "prado" => Some(MuseumFloorplan {
             museum_slug: m.slug.to_string(),
             museum_name: m.name.to_string(),
-            source: "commons+curated".to_string(),
+            source: "schematic over historic plan (not to scale)".to_string(),
             levels: vec![FloorLevel {
                 level_id: "0".to_string(),
                 label: "Main Galleries".to_string(),
@@ -495,7 +503,7 @@ pub fn curated_floorplan(slug: &str) -> Option<MuseumFloorplan> {
         _ => Some(MuseumFloorplan {
             museum_slug: m.slug.to_string(),
             museum_name: m.name.to_string(),
-            source: "curated-overview".to_string(),
+            source: "schematic placeholder (no plan available)".to_string(),
             levels: vec![FloorLevel {
                 level_id: "0".to_string(),
                 label: "Main Galleries".to_string(),
@@ -566,7 +574,7 @@ mod tests {
         let hit = room_at_point(first_floor, 0.20, 0.28)
             .ok_or_else(|| LensError::Protocol("expected Room X hit".to_string()))?;
         assert_eq!(hit.room_number, "X");
-        assert_eq!(hit.world_qid.as_deref(), Some("Q153642"));
+        assert_eq!(hit.world_qid.as_deref(), Some("Q15293656"));
         Ok(())
     }
 

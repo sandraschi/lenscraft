@@ -30,7 +30,8 @@ pub use floorplan::{
     search_commons_floorplan, FloorLevel, FloorRoom, MuseumFloorplan,
 };
 pub use grounding::{
-    ground_result, ground_work, GroundingInfo, HttpKnowledgeClient, KnowledgeTransport, SourcedFact,
+    apply_grounding, creator_matches, ground_result, ground_work, place_matches, title_score,
+    GroundingInfo, HttpKnowledgeClient, KnowledgeTransport, SourcedFact, PACK_TIMEOUT,
 };
 pub use identify::{
     answer_schema, identify, Basis, Candidate, Certainty, IdentifyMode, IdentifyOptions,

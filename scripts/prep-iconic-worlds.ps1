@@ -12,8 +12,8 @@ $WorldsDir = Join-Path $RepoRoot "worlds"
 if (-not (Test-Path $WorldsDir)) { New-Item -ItemType Directory -Path $WorldsDir | Out-Null }
 
 $Iconic = @(
-    @{ Qid = "Q153642"; Title = "The Peasant Wedding";             Creator = "Pieter Bruegel the Elder"; Museum = "Kunsthistorisches Museum Wien"; Prompt = "Step inside Pieter Bruegel's 1567 Peasant Wedding barn banquet, warm ochre and wooden tables" },
-    @{ Qid = "Q167794"; Title = "The Tower of Babel";              Creator = "Pieter Bruegel the Elder"; Museum = "Kunsthistorisches Museum Wien"; Prompt = "Walk along the monumental spiral stone ramps of Bruegel's Tower of Babel overlooking the harbour" },
+    @{ Qid = "Q603751"; Title = "The Peasant Wedding";             Creator = "Pieter Bruegel the Elder"; Museum = "Kunsthistorisches Museum Wien"; Prompt = "Step inside Pieter Bruegel's 1567 Peasant Wedding barn banquet, warm ochre and wooden tables" },
+    @{ Qid = "Q15293656"; Title = "The Tower of Babel";              Creator = "Pieter Bruegel the Elder"; Museum = "Kunsthistorisches Museum Wien"; Prompt = "Walk along the monumental spiral stone ramps of Bruegel's Tower of Babel overlooking the harbour" },
     @{ Qid = "Q12418";  Title = "Mona Lisa";                       Creator = "Leonardo da Vinci";        Museum = "Louvre";                        Prompt = "3D studio around Leonardo da Vinci's Mona Lisa so you can orbit behind the Tuscan landscape" },
     @{ Qid = "Q321303"; Title = "The Garden of Earthly Delights";  Creator = "Hieronymus Bosch";         Museum = "Museo del Prado";               Prompt = "Walkable surreal triptych landscape of Bosch's Garden of Earthly Delights" }
 )

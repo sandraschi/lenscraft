@@ -3,6 +3,7 @@ name = "lenscraft-mcp"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
 description = "L2 lens driver: CLI subcommands and an MCP stdio server over lenscraft-core"
 
 [[bin]]

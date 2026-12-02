@@ -3,6 +3,7 @@ name = "lenscraft-core"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
 description = "L1 lens engine: photo in, ranked identifications with evidence out (local vision model)"
 
 [lints]

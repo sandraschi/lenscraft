@@ -121,14 +121,25 @@ fn verify_basis(
     label_text: &str,
 ) -> (FactBasis, Option<String>) {
     let text_lc = text.to_lowercase();
-    let has_grounding_overlap = grounding.is_some_and(|g| {
-        g.sourced_facts.iter().any(|f| {
-            let v = f.value.to_lowercase();
-            v.split_whitespace()
-                .filter(|w| w.len() >= 5)
-                .any(|w| text_lc.contains(w))
-        })
-    });
+    // At least two distinct long words from one sourced fact must appear in the text; a
+    // single shared word such as a name or "painting" proves nothing.
+    let overlap = |fact: &str| {
+        let mut words: Vec<String> = fact
+            .to_lowercase()
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|w| w.chars().count() >= 5)
+            .map(str::to_string)
+            .collect();
+        words.sort();
+        words.dedup();
+        words
+            .iter()
+            .filter(|w| text_lc.contains(w.as_str()))
+            .count()
+            >= 2
+    };
+    let has_grounding_overlap =
+        grounding.is_some_and(|g| g.sourced_facts.iter().any(|f| overlap(&f.value)));
     let has_label_overlap = !label_text.trim().is_empty()
         && label_text
             .to_lowercase()
@@ -235,8 +246,16 @@ Never invent dates, inventory numbers, or quotes.";
         .ok_or_else(|| {
             LensError::Protocol("ollama explain reply missing message.content".to_string())
         })?;
-    let raw: RawExplain = serde_json::from_str(content)
-        .map_err(|e| LensError::Protocol(format!("explain reply is not valid JSON ({e})")))?;
+    let raw: RawExplain = serde_json::from_str(content).map_err(|e| {
+        if resp.get("done_reason").and_then(Value::as_str) == Some("length") {
+            LensError::Model(format!(
+                "the {} guide ran past the {max_tokens}-token limit before it finished; try a shorter length or again",
+                length.label()
+            ))
+        } else {
+            LensError::Protocol(format!("explain reply is not valid JSON ({e})"))
+        }
+    })?;
 
     let mut sections = Vec::new();
     let mut sourced_count = 0usize;
@@ -328,7 +347,7 @@ mod tests {
                                 "heading": "The Work",
                                 "text": "Pieter Bruegel painted The Tower of Babel in 1563 for the Kunsthistorisches Museum.",
                                 "basis": "sourced",
-                                "source_ref": "wikidata:Q167794"
+                                "source_ref": "wikidata:Q15293656"
                             },
                             {
                                 "heading": "What to Notice",
@@ -372,13 +391,13 @@ mod tests {
             notes: vec![],
         };
         let grounding = GroundingInfo {
-            qid: "Q167794".to_string(),
+            qid: "Q15293656".to_string(),
             label: "The Tower of Babel".to_string(),
             creator: Some("Pieter Bruegel".to_string()),
             sourced_facts: vec![SourcedFact {
                 field: "collection".to_string(),
                 value: "Kunsthistorisches Museum".to_string(),
-                source: "wikidata:Q167794".to_string(),
+                source: "wikidata:Q15293656".to_string(),
             }],
             ..GroundingInfo::default()
         };

@@ -108,6 +108,13 @@ pub fn match_collection(
     hint_text: Option<&str>,
     top_k: usize,
 ) -> Result<Vec<CollectionMatch>, LensError> {
+    // A pack built without --with-signatures has all-zero signatures. Ranking by image
+    // against it would list the pack order as "matches" (found 2026-12-02: the shipped
+    // packs had 0 of 250 signatures). Use the hint words alone, or refuse.
+    let has_signatures = pack
+        .items
+        .iter()
+        .any(|i| i.signature.iter().any(|v| *v != 0.0));
     let sig = compute_signature(img)?;
     let hint_tokens: Vec<String> = hint_text
         .unwrap_or("")
@@ -116,12 +123,22 @@ pub fn match_collection(
         .filter(|w| w.len() >= 4)
         .map(str::to_string)
         .collect();
+    if !has_signatures && hint_tokens.is_empty() {
+        return Err(LensError::InvalidInput(format!(
+            "the {} pack has no image signatures, so it cannot match a photo by itself; rebuild it with pack-build --with-signatures, or give hint words",
+            pack.museum
+        )));
+    }
 
     let mut matches: Vec<CollectionMatch> = pack
         .items
         .iter()
         .map(|item| {
-            let image_score = cosine(&sig, &item.signature);
+            let image_score = if has_signatures {
+                cosine(&sig, &item.signature)
+            } else {
+                0.0
+            };
             let text_score = if hint_tokens.is_empty() {
                 0.0
             } else {
@@ -137,10 +154,10 @@ pub fn match_collection(
                     .count();
                 (hits as f32 / hint_tokens.len() as f32).min(1.0)
             };
-            let score = if hint_tokens.is_empty() {
-                image_score
-            } else {
-                0.6 * image_score + 0.4 * text_score
+            let score = match (hint_tokens.is_empty(), has_signatures) {
+                (true, _) => image_score,
+                (false, true) => 0.6 * image_score + 0.4 * text_score,
+                (false, false) => text_score,
             };
             CollectionMatch {
                 qid: item.qid.clone(),
@@ -153,6 +170,9 @@ pub fn match_collection(
             }
         })
         .collect();
+    if !has_signatures {
+        matches.retain(|m| m.text_score > 0.0);
+    }
     matches.sort_by(|a, b| b.score.total_cmp(&a.score));
     matches.truncate(top_k.max(1));
     Ok(matches)
@@ -372,7 +392,7 @@ mod tests {
             Ok(json!({
                 "results": {
                     "bindings": [{
-                        "item": {"value": "http://www.wikidata.org/entity/Q167794"},
+                        "item": {"value": "http://www.wikidata.org/entity/Q15293656"},
                         "itemLabel": {"value": "The Tower of Babel"},
                         "creatorLabel": {"value": "Pieter Bruegel the Elder"},
                         "inception": {"value": "1563-01-01T00:00:00Z"},
@@ -384,10 +404,37 @@ mod tests {
     }
 
     #[test]
+    fn a_pack_without_signatures_never_pretends_to_match_by_image() -> Result<(), LensError> {
+        let item = |title: &str| CollectionItem {
+            qid: "Q1".to_string(),
+            title: title.to_string(),
+            creator: "Pieter Bruegel the Elder".to_string(),
+            date: String::new(),
+            image_url: String::new(),
+            keywords: Vec::new(),
+            signature: [0.0; 24],
+        };
+        let pack = CollectionPack {
+            museum: "Test".to_string(),
+            qid: "Q0".to_string(),
+            version: 1,
+            items: vec![item("Hunters in the Snow"), item("The Tower of Babel")],
+        };
+        let img = solid_jpeg(200, 120, 40)?;
+        let alone = match_collection(&pack, &img, None, 5);
+        assert_eq!(alone.map(|m| m.len()).map_err(|e| e.kind()), Err("invalid"));
+        let hinted = match_collection(&pack, &img, Some("tower babel"), 5)?;
+        assert_eq!(hinted.len(), 1);
+        assert_eq!(hinted[0].title, "The Tower of Babel");
+        assert!(hinted.iter().all(|m| m.image_score == 0.0));
+        Ok(())
+    }
+
+    #[test]
     fn build_wikidata_pack_parses_sparql_bindings() -> Result<(), LensError> {
         let pack = build_wikidata_pack(&FakeSparql, "Kunsthistorisches Museum", KHM_QID, 10)?;
         assert_eq!(pack.items.len(), 1);
-        assert_eq!(pack.items[0].qid, "Q167794");
+        assert_eq!(pack.items[0].qid, "Q15293656");
         assert_eq!(pack.items[0].date, "1563-01-01");
         Ok(())
     }

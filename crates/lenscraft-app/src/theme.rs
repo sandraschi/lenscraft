@@ -164,6 +164,7 @@ pub fn verdict_badge(ui: &mut Ui, verdict: Verdict, basis: Basis) {
         Basis::Label => "wall label",
         Basis::Recognition => "visual recognition",
         Basis::None => "none",
+        Basis::Grounding => "Wikidata + your museum",
     };
     ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
         Frame::new()

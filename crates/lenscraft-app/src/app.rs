@@ -288,25 +288,32 @@ impl LensApp {
     }
 
     fn run_ground(&mut self) {
-        let Some(ref res) = self.identify_res else {
+        let Some(res) = self.identify_res.clone() else {
             self.status_msg = "Identify a photo first (F5).".to_string();
             return;
         };
-        match HttpKnowledgeClient::new().and_then(|kc| ground_result(&kc, res, &self.language)) {
-            Ok(Some(g)) => {
-                self.status_msg = format!(
-                    "Grounded to {} ({}) with {} sourced facts.",
-                    g.label,
-                    g.qid,
-                    g.sourced_facts.len()
-                );
-                self.grounding = Some(g);
+        match HttpKnowledgeClient::new().and_then(|kc| ground_result(&kc, &res, &self.language)) {
+            Ok(g) => {
+                let mut res = res;
+                let place = (!self.place.trim().is_empty()).then(|| self.place.clone());
+                lenscraft_core::apply_grounding(&mut res, g.as_ref(), place.as_deref());
+                self.status_msg = match &g {
+                    Some(g) => format!(
+                        "Grounded to {} ({}), {} sourced facts; verdict now {:?}.",
+                        g.label,
+                        g.qid,
+                        g.sourced_facts.len(),
+                        res.verdict
+                    ),
+                    None => "No matching Wikidata work: the title may be wrong (verdict lowered)."
+                        .to_string(),
+                };
+                self.grounding = g;
+                self.identify_res = Some(res);
             }
-            Ok(None) => self.status_msg = "No matching Wikidata entry found.".to_string(),
             Err(e) => self.status_msg = format!("Grounding failed: {e}"),
         }
     }
-
     fn run_explain(&mut self, preset: LengthPreset) {
         let Some(ref res) = self.identify_res else {
             self.status_msg = "Identify a photo first (F5).".to_string();
@@ -436,7 +443,7 @@ impl LensApp {
     }
 
     fn build_khm_pack(&mut self) {
-        match HttpKnowledgeClient::new()
+        match HttpKnowledgeClient::with_timeout(lenscraft_core::PACK_TIMEOUT)
             .and_then(|kc| build_wikidata_pack(&kc, "Kunsthistorisches Museum Wien", KHM_QID, 50))
         {
             Ok(p) => {
@@ -1128,11 +1135,17 @@ impl eframe::App for LensApp {
 
                     if !self.pack_matches.is_empty() {
                         ui.separator();
-                        ui.strong("Collection Pack Matches:");
+                        ui.strong("Collection pack: closest by colour and your hint");
+                        ui.label(
+                            RichText::new(
+                                "A rough hint, not an identification: colour layout and hint words only.",
+                            )
+                            .italics(),
+                        );
                         for m in &self.pack_matches {
                             ui.label(format!(
-                                "- {} ({}) [{:.2}] {}",
-                                m.title, m.creator, m.score, m.qid
+                                "- {} ({}) colour {:.2} / hint {:.2} {}",
+                                m.title, m.creator, m.image_score, m.text_score, m.qid
                             ));
                         }
                     }

@@ -13,7 +13,7 @@ pub enum LensError {
     #[error("image error: {0}")]
     Image(String),
     /// The model server is not reachable or timed out.
-    #[error("vision model offline: {0}")]
+    #[error("offline: {0}")]
     Offline(String),
     /// The model server answered, but not in the expected shape.
     #[error("protocol error: {0}")]

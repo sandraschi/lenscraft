@@ -181,14 +181,14 @@ mod tests {
 
         let mut db = WorldDb::load(&db_path)?;
         db.upsert(WorldEntry {
-            qid: "Q153642".to_string(),
+            qid: "Q603751".to_string(),
             title: "The Peasant Wedding".to_string(),
             creator: "Pieter Bruegel the Elder".to_string(),
             museum: "Kunsthistorisches Museum Wien".to_string(),
             kind: WorldKind::Painting,
             museum_slug: Some("khm".to_string()),
             room_id: Some("khm-x".to_string()),
-            splat_path: "worlds/Q153642.ply".to_string(),
+            splat_path: "worlds/Q603751.ply".to_string(),
             format: "ply".to_string(),
             source: "splatcraft-marble".to_string(),
             prompt: "Walk inside Bruegel's Peasant Wedding hall".to_string(),
@@ -199,7 +199,7 @@ mod tests {
         let loaded = WorldDb::load(&db_path)?;
         assert_eq!(loaded.list_ready().len(), 1);
         assert_eq!(
-            loaded.get_by_qid("Q153642").map(|e| e.title.as_str()),
+            loaded.get_by_qid("Q603751").map(|e| e.title.as_str()),
             Some("The Peasant Wedding")
         );
         assert!(loaded.find_by_title("Peasant Wedding").is_some());

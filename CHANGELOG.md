@@ -1,5 +1,31 @@
 # Changelog - lenscraft
 
+## 0.3.1 (unreleased) - audit of L2-L8 (2026-12-02)
+Live-tested every step against Ollama, Wikidata, Overpass and speech-mcp; fixed what was wrong.
+- Grounding: searched Wikidata for "title + creator" as one label string and took the first
+  hit, so Bruegel's Tower of Babel was not found and "The Kiss" grounded to Max Ernst. Now it
+  searches full text and labels, and accepts only an artwork whose title matches (labels and
+  aliases in en/de/fr/it/es/nl) and whose creator's surname matches. `creator_confirmed` says
+  whether the creator was checked.
+- Grounding now feeds the verdict (`apply_grounding`): no Wikidata match drops `likely` to
+  `uncertain` ("the title may be wrong"); a creator-confirmed match whose collection is the
+  museum the visitor named lifts `likely` to `identified` with the new basis `grounding`.
+  Wired into `explain`, the phone server and the app's Ground button.
+- Floorplans: four room artwork ids were hallucinated (an asteroid, coccydynia, a North Korean
+  university). Replaced with verified ids (Tower of Babel Q15293656, Hunters in the Snow
+  Q500985, Cellini Salt Cellar Q697208); The Peasant Wedding fixed to Q603751 in
+  `prep-iconic-worlds.ps1`. Rooms are labelled schematic (not to scale); unverified room
+  numbers removed. All 18 museum ids checked and correct.
+- Collection packs: the shipped packs have no image signatures, so "image matching" listed the
+  pack order as matches. The matcher now refuses to match by image without signatures and
+  falls back to hint words; the app labels the score as a rough hint. Pack builds get a 90 s
+  timeout (the SPARQL query timed out at 12 s).
+- Venues: overpass-api.de does not answer from Goliath; Overpass now tries mirrors, French first.
+- Explanations: "sourced" needs two shared long words with one sourced fact, not one; a guide
+  that runs past its token cap is a clear error. Transcriptions drop JSON debris and
+  zero-width characters (gemma4:26b leaked `"}`). Offline errors no longer say "vision model".
+- Measured: gemma4:26b named both test paintings correctly 5/5 (12b added "(Variation)" to The
+  Kiss 3/3); both about 2.5 s warm; 26b needs 16 GB VRAM and 47 s to load. Default stays 12b.
 ## 0.3.0 (unreleased) - World Museums, Floorplans & 3D Walk-Ins (M1-M5)
 - `lenscraft-core`:
   - `museums.rs`: World Museum Directory (`WORLD_MUSEUMS`, 18 flagship art museums across Vienna and global capitals) with search and Haversine distance sorting.

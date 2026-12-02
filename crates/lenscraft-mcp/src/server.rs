@@ -169,17 +169,24 @@ async fn api_identify(Json(req): Json<IdentifyReq>) -> Response {
         let opts = IdentifyOptions {
             model: String::new(),
             hint: req.hint,
-            place: req.place,
+            place: req.place.clone(),
             lat: req.lat,
             lon: req.lon,
             language: Some(lang.clone()),
             mode: req.mode,
         };
-        let id_res = identify(&ollama, &prepared, &opts)?;
+        let mut id_res = identify(&ollama, &prepared, &opts)?;
         let grounding = if req.ground.unwrap_or(true) {
-            HttpKnowledgeClient::new()
-                .ok()
-                .and_then(|kc| ground_result(&kc, &id_res, &lang).ok().flatten())
+            match HttpKnowledgeClient::new().and_then(|kc| ground_result(&kc, &id_res, &lang)) {
+                Ok(g) => {
+                    lenscraft_core::apply_grounding(&mut id_res, g.as_ref(), req.place.as_deref());
+                    g
+                }
+                Err(e) => {
+                    id_res.notes.push(format!("grounding skipped: {e}"));
+                    None
+                }
+            }
         } else {
             None
         };
@@ -340,7 +347,7 @@ async fn api_pack_slug(AxumPath(slug): AxumPath<String>) -> Response {
                 return Ok(pack);
             }
         }
-        let kc = HttpKnowledgeClient::new()?;
+        let kc = HttpKnowledgeClient::with_timeout(lenscraft_core::PACK_TIMEOUT)?;
         build_wikidata_pack(&kc, m.name, m.qid, m.pack_limit)
     })
     .await;

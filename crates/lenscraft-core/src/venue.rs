@@ -6,7 +6,15 @@ use serde_json::Value;
 use std::collections::HashSet;
 use std::time::Duration;
 
-pub const DEFAULT_OVERPASS_URL: &str = "https://overpass-api.de/api/interpreter";
+/// Public Overpass mirrors, tried in order. overpass-api.de does not answer from some
+/// networks (Goliath, 2026-11 and again 2026-12-02); the French mirror does.
+/// `LENSCRAFT_OVERPASS_URL` pins a single endpoint instead.
+pub const OVERPASS_MIRRORS: &[&str] = &[
+    "https://overpass.openstreetmap.fr/api/interpreter",
+    "https://overpass-api.de/api/interpreter",
+    "https://overpass.kumi.systems/api/interpreter",
+];
+pub const DEFAULT_OVERPASS_URL: &str = "https://overpass.openstreetmap.fr/api/interpreter";
 const DEFAULT_RADIUS_M: u32 = 250;
 const MAX_RADIUS_M: u32 = 5_000;
 const TIMEOUT: Duration = Duration::from_secs(15);
@@ -29,18 +37,30 @@ pub trait VenueTransport {
 }
 
 pub struct OverpassHttp {
-    url: String,
+    urls: Vec<String>,
     client: reqwest::blocking::Client,
 }
 
 impl OverpassHttp {
     pub fn from_env() -> Result<Self, LensError> {
-        let url = std::env::var("LENSCRAFT_OVERPASS_URL")
+        match std::env::var("LENSCRAFT_OVERPASS_URL")
             .ok()
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty())
-            .unwrap_or_else(|| DEFAULT_OVERPASS_URL.to_string());
-        Self::new(&url)
+        {
+            Some(url) => Self::new(&url),
+            None => Self::with_mirrors(OVERPASS_MIRRORS),
+        }
+    }
+
+    /// Try each mirror in order; the first that answers wins.
+    pub fn with_mirrors(urls: &[&str]) -> Result<Self, LensError> {
+        let first = urls
+            .first()
+            .ok_or_else(|| LensError::InvalidInput("no overpass mirrors given".to_string()))?;
+        let mut me = Self::new(first)?;
+        me.urls = urls.iter().map(|u| u.to_string()).collect();
+        Ok(me)
     }
 
     pub fn new(url: &str) -> Result<Self, LensError> {
@@ -56,22 +76,28 @@ impl OverpassHttp {
             .user_agent("lenscraft/0.1 (local museum lens)")
             .build()
             .map_err(|e| LensError::Offline(format!("overpass client: {e}")))?;
-        Ok(Self { url, client })
+        Ok(Self {
+            urls: vec![url],
+            client,
+        })
     }
 }
 
-impl VenueTransport for OverpassHttp {
-    fn query(&self, overpass_ql: &str) -> Result<Value, LensError> {
+impl OverpassHttp {
+    fn query_one(&self, url: &str, overpass_ql: &str) -> Result<Value, LensError> {
         let resp = self
             .client
-            .post(&self.url)
+            .post(url)
             .form(&[("data", overpass_ql)])
             .send()
-            .map_err(|e| LensError::Offline(format!("overpass request failed: {e}")))?;
+            .map_err(|e| LensError::Offline(format!("overpass {url}: {e}")))?;
         let status = resp.status();
         let text = resp
             .text()
             .map_err(|e| LensError::Protocol(format!("overpass read failed: {e}")))?;
+        if status.is_server_error() || status.as_u16() == 429 {
+            return Err(LensError::Offline(format!("overpass {url}: {status}")));
+        }
         if !status.is_success() {
             return Err(LensError::Protocol(format!(
                 "overpass {status}: {}",
@@ -83,6 +109,24 @@ impl VenueTransport for OverpassHttp {
     }
 }
 
+impl VenueTransport for OverpassHttp {
+    /// Mirrors are tried in order on network errors, 5xx and 429. A 4xx (bad query) stops
+    /// at once: another mirror would refuse it too.
+    fn query(&self, overpass_ql: &str) -> Result<Value, LensError> {
+        let mut tried = Vec::new();
+        for url in &self.urls {
+            match self.query_one(url, overpass_ql) {
+                Ok(v) => return Ok(v),
+                Err(LensError::Offline(why)) => tried.push(why),
+                Err(other) => return Err(other),
+            }
+        }
+        Err(LensError::Offline(format!(
+            "no overpass mirror answered: {}",
+            tried.join("; ")
+        )))
+    }
+}
 /// Haversine distance in meters between two WGS84 coordinates.
 pub fn haversine_m(lat1: f64, lon1: f64, lat2: f64, lon2: f64) -> f64 {
     const EARTH_R_M: f64 = 6_371_000.0;

@@ -90,6 +90,8 @@ pub enum Basis {
     None,
     Recognition,
     Label,
+    /// Wikidata confirms a work by this creator in the museum the visitor named.
+    Grounding,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -140,10 +142,20 @@ struct Checked {
 fn clean(s: &str, max: usize) -> String {
     let kept: String = s
         .chars()
+        // zero-width and byte-order marks: invisible, but they break matching
+        .filter(|c| !matches!(c, '\u{200b}'..='\u{200f}' | '\u{2060}' | '\u{feff}'))
         .map(|c| if c.is_control() && c != '\n' { ' ' } else { c })
         .take(max)
         .collect();
     kept.trim().to_string()
+}
+
+/// Transcribed text, minus JSON syntax some models leak into the string
+/// (gemma4:26b wrote `GUSTAV KLIMT"}`, live test 2026-12-02).
+fn clean_transcription(s: &str, max: usize) -> String {
+    let c = clean(s, max);
+    let trimmed = c.trim_matches(|ch: char| matches!(ch, '"' | '\'' | '{' | '}' | '[' | ']'));
+    trimmed.trim().to_string()
 }
 
 fn optional_text(
@@ -430,7 +442,7 @@ fn parse_answer(
     if hit_limit {
         notes.push("model output hit the length limit; the answer may be cut short".to_string());
     }
-    let label_text = clean(raw.label_text.as_deref().unwrap_or(""), MAX_LONG_CHARS);
+    let label_text = clean_transcription(raw.label_text.as_deref().unwrap_or(""), MAX_LONG_CHARS);
     let label = norm(&label_text);
     let mut candidates: Vec<Candidate> = Vec::new();
     for rc in raw.candidates.unwrap_or_default() {
@@ -894,6 +906,24 @@ mod tests {
         let fake = Fake::answering(answer("", vec![]));
         identify(&fake, &img(), &IdentifyOptions::default())?;
         assert_eq!(*fake.calls.borrow(), 1);
+        Ok(())
+    }
+
+    #[test]
+    fn leaked_json_syntax_and_zero_width_chars_are_stripped_from_transcriptions(
+    ) -> Result<(), LensError> {
+        let r = identify(
+            &Fake::answering(answer("GUSTAV KLIMT\"}\u{200b}", vec![])),
+            &img(),
+            &IdentifyOptions::default(),
+        )?;
+        assert_eq!(r.label_text, "GUSTAV KLIMT");
+        let blank = identify(
+            &Fake::answering(answer("'}\u{200b}", vec![])),
+            &img(),
+            &IdentifyOptions::default(),
+        )?;
+        assert_eq!(blank.label_text, "");
         Ok(())
     }
 

@@ -3,6 +3,7 @@ name = "lenscraft-app"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
 description = "L3 pure-Rust egui desktop workstation for LensCraft"
 
 [[bin]]
