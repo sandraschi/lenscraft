@@ -895,7 +895,7 @@ impl LensApp {
 
             // Right-aligned status dot + zoom pill + vector theme toggle
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if skins::theme_toggle_button(ui, self.skin.skin == SkinId::DaylightStudio) {
+                if skins::theme_toggle_button(ui, self.skin.skin.is_light()) {
                     self.skin.toggle_daylight();
                 }
                 let zoom_pct = (ctx.zoom_factor() * 100.0).round() as i32;

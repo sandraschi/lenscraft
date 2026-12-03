@@ -1,5 +1,11 @@
 # Changelog - lenscraft
 
+## Unreleased - fixes from a live click-through (2026-12-03)
+- Visit Board: the selected card's note/remove row is drawn above the board; below it, the
+  scrolling board pushed it out of the window. Sun/Moon button treats every light skin as light.
+  Wizard step tabs use normal text (were faded grey on light skins; the root cause, faded
+  `ui.weak` text, is fixed in craft-biz-ui).
+
 ## 0.4.0 (unreleased) - visit board, first-run setup, skins (2026-12-02)
 - Visit board: a kanban of works (Want to see / Seen / Favourites / Look up later) on the
   shared craft-biz-ui board. `lenscraft-core::board` keeps it in `visits.json` in the app data

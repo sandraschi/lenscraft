@@ -217,6 +217,11 @@ impl BoardUi {
                 if let Some(msg) = self.add_form(ui) {
                     status = Some(msg);
                 }
+                // The selected card sits above the board: the board scrolls and takes all
+                // remaining height, so anything drawn after it ends up outside the window.
+                if let Some(msg) = self.detail(ui) {
+                    status = Some(msg);
+                }
                 ui.separator();
                 let columns: Vec<Column> = BOARD_COLUMNS
                     .iter()
@@ -230,9 +235,6 @@ impl BoardUi {
                     if let Some(msg) = self.handle(ev) {
                         status = Some(msg);
                     }
-                }
-                if let Some(msg) = self.detail(ui) {
-                    status = Some(msg);
                 }
             });
         self.open = open;

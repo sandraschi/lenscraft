@@ -142,7 +142,7 @@ impl Onboarding {
                         if s == self.step {
                             ui.label(RichText::new(label).strong().underline());
                         } else {
-                            ui.weak(label);
+                            ui.label(label);
                         }
                     }
                 });
@@ -293,7 +293,7 @@ fn look_step(ui: &mut egui::Ui, skin: &mut SkinState) {
     });
     ui.horizontal(|ui| {
         ui.label("Light or dark:");
-        if skins::theme_toggle_button(ui, skin.skin == SkinId::DaylightStudio) {
+        if skins::theme_toggle_button(ui, skin.skin.is_light()) {
             skin.toggle_daylight();
         }
     });
