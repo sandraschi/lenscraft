@@ -1,6 +1,7 @@
 # Changelog - lenscraft
 
 ## Unreleased - fixes from a live click-through (2026-12-03)
+- lenscraft-mcp: MCP `initialize` now negotiates the protocol version: the client's requested version is echoed when supported (2026-07-28, 2025-11-25, 2025-06-18, 2025-03-26, 2024-11-05), else 2026-07-28. Claude Desktop rejected the fixed 2026-07-28 reply with 'Server's protocol version is not supported' and did not load the server for Cowork/Code sessions.
 - Visit Board: the selected card's note/remove row is drawn above the board; below it, the
   scrolling board pushed it out of the window. Sun/Moon button treats every light skin as light.
   Wizard step tabs use normal text (were faded grey on light skins; the root cause, faded
