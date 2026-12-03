@@ -8,7 +8,9 @@
 ## Environment Variables
 - `LENSCRAFT_OLLAMA_URL`: Default `http://127.0.0.1:11434`
 - `LENSCRAFT_SPEECH_URL`: Default `http://127.0.0.1:10909` (`speech-mcp`)
-- `LENSCRAFT_OVERPASS_URL`: Default `https://overpass-api.de/api/interpreter`
+- `LENSCRAFT_OVERPASS_URL`: unset by default, which tries the local instance (below) and then the mirrors overpass.openstreetmap.fr, overpass.private.coffee, overpass-api.de; set it to pin one server
+- `LENSCRAFT_OVERPASS_LOCAL`: Default `http://127.0.0.1:11264/api/interpreter` (giscraft's `deploy/overpass/compose.yaml`, Austria extract), asked first for searches centred inside its coverage; `off` disables it
+- `LENSCRAFT_OVERPASS_LOCAL_BBOX`: Default `46.37,9.53,49.02,17.16` (Austria), as `south,west,north,east`
 
 ## Mobile Setup via Tailscale Serve (L4/L5)
 iOS Safari requires HTTPS for camera (`getUserMedia`), GPS (`navigator.geolocation`), and microphone (`MediaRecorder`) access.

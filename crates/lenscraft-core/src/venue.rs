@@ -6,14 +6,60 @@ use serde_json::Value;
 use std::collections::HashSet;
 use std::time::Duration;
 
-/// Public Overpass mirrors, tried in order. overpass-api.de does not answer from some
-/// networks (Goliath, 2026-11 and again 2026-12-02); the French mirror does.
-/// `LENSCRAFT_OVERPASS_URL` pins a single endpoint instead.
+/// Public Overpass mirrors, tried in order. overpass-api.de mostly answers 502 "at
+/// capacity" (Goliath, 2026-11 and 2026-12); the French mirror answers in about 1 s;
+/// kumi.systems is gone (2026-12-03). `LENSCRAFT_OVERPASS_URL` pins a single endpoint
+/// instead.
 pub const OVERPASS_MIRRORS: &[&str] = &[
     "https://overpass.openstreetmap.fr/api/interpreter",
+    "https://overpass.private.coffee/api/interpreter",
     "https://overpass-api.de/api/interpreter",
-    "https://overpass.kumi.systems/api/interpreter",
 ];
+
+/// Local Overpass from giscraft's `deploy/overpass/compose.yaml` (Geofabrik Austria
+/// extract). `LENSCRAFT_OVERPASS_LOCAL` overrides the URL, `off` disables it.
+pub const LOCAL_OVERPASS_URL: &str = "http://127.0.0.1:11264/api/interpreter";
+/// Austria's bounding box (south, west, north, east): queries centred inside it try
+/// the local instance first. `LENSCRAFT_OVERPASS_LOCAL_BBOX` overrides it.
+pub const LOCAL_OVERPASS_COVERAGE: (f64, f64, f64, f64) = (46.37, 9.53, 49.02, 17.16);
+
+fn parse_bbox4(s: &str) -> Option<(f64, f64, f64, f64)> {
+    let v: Vec<f64> = s
+        .split(',')
+        .map(|p| p.trim().parse::<f64>())
+        .collect::<Result<_, _>>()
+        .ok()?;
+    if v.len() != 4 || v.iter().any(|x| !x.is_finite()) || v[0] > v[2] || v[1] > v[3] {
+        return None;
+    }
+    Some((v[0], v[1], v[2], v[3]))
+}
+
+/// Centres of every `around:radius,lat,lon` filter in a QL string.
+pub fn around_centres(ql: &str) -> Vec<(f64, f64)> {
+    ql.split("around:")
+        .skip(1)
+        .filter_map(|rest| {
+            let inner = rest.split(')').next()?;
+            let parts: Vec<f64> = inner
+                .split(',')
+                .map(|p| p.trim().parse::<f64>())
+                .collect::<Result<_, _>>()
+                .ok()?;
+            (parts.len() == 3).then(|| (parts[1], parts[2]))
+        })
+        .collect()
+}
+
+/// True when the query has at least one `around:` filter and every centre lies in
+/// `coverage`.
+pub fn local_covers(ql: &str, coverage: (f64, f64, f64, f64)) -> bool {
+    let (s, w, n, e) = coverage;
+    let c = around_centres(ql);
+    !c.is_empty()
+        && c.iter()
+            .all(|&(lat, lon)| lat >= s && lat <= n && lon >= w && lon <= e)
+}
 pub const DEFAULT_OVERPASS_URL: &str = "https://overpass.openstreetmap.fr/api/interpreter";
 const DEFAULT_RADIUS_M: u32 = 250;
 const MAX_RADIUS_M: u32 = 5_000;
@@ -38,6 +84,8 @@ pub trait VenueTransport {
 
 pub struct OverpassHttp {
     urls: Vec<String>,
+    /// Local instance and its coverage, tried first for queries inside it.
+    local: Option<(String, (f64, f64, f64, f64))>,
     client: reqwest::blocking::Client,
 }
 
@@ -49,7 +97,11 @@ impl OverpassHttp {
             .filter(|s| !s.is_empty())
         {
             Some(url) => Self::new(&url),
-            None => Self::with_mirrors(OVERPASS_MIRRORS),
+            None => {
+                let mut me = Self::with_mirrors(OVERPASS_MIRRORS)?;
+                me.local = local_from_env();
+                Ok(me)
+            }
         }
     }
 
@@ -73,11 +125,16 @@ impl OverpassHttp {
         let client = reqwest::blocking::Client::builder()
             .connect_timeout(TIMEOUT)
             .timeout(TIMEOUT)
-            .user_agent("lenscraft/0.1 (local museum lens)")
+            .user_agent(concat!(
+                "lenscraft/",
+                env!("CARGO_PKG_VERSION"),
+                " (+https://github.com/sandraschi/lenscraft)"
+            ))
             .build()
             .map_err(|e| LensError::Offline(format!("overpass client: {e}")))?;
         Ok(Self {
             urls: vec![url],
+            local: None,
             client,
         })
     }
@@ -109,17 +166,54 @@ impl OverpassHttp {
     }
 }
 
+fn local_from_env() -> Option<(String, (f64, f64, f64, f64))> {
+    let url = match std::env::var("LENSCRAFT_OVERPASS_LOCAL") {
+        Ok(v) if v.trim().eq_ignore_ascii_case("off") => return None,
+        Ok(v) if !v.trim().is_empty() => v.trim().to_string(),
+        _ => LOCAL_OVERPASS_URL.to_string(),
+    };
+    let cov = std::env::var("LENSCRAFT_OVERPASS_LOCAL_BBOX")
+        .ok()
+        .and_then(|s| parse_bbox4(&s))
+        .unwrap_or(LOCAL_OVERPASS_COVERAGE);
+    Some((url, cov))
+}
+
+fn no_elements(v: &Value) -> bool {
+    v.get("elements")
+        .and_then(Value::as_array)
+        .is_none_or(|a| a.is_empty())
+}
+
 impl VenueTransport for OverpassHttp {
-    /// Mirrors are tried in order on network errors, 5xx and 429. A 4xx (bad query) stops
-    /// at once: another mirror would refuse it too.
+    /// The local instance first when the query lies in its coverage (refused at once
+    /// when it is not running; an empty answer is checked against a mirror, since the
+    /// extract can miss a border strip). Mirrors are tried in order on network errors,
+    /// 5xx and 429. A 4xx (bad query) stops at once: another mirror would refuse it too.
     fn query(&self, overpass_ql: &str) -> Result<Value, LensError> {
         let mut tried = Vec::new();
+        let mut local_empty = None;
+        if let Some((url, cov)) = &self.local {
+            if local_covers(overpass_ql, *cov) {
+                match self.query_one(url, overpass_ql) {
+                    Ok(v) if no_elements(&v) => {
+                        tried.push(format!("{url}: no hits"));
+                        local_empty = Some(v);
+                    }
+                    Ok(v) => return Ok(v),
+                    Err(e) => tried.push(e.to_string()),
+                }
+            }
+        }
         for url in &self.urls {
             match self.query_one(url, overpass_ql) {
                 Ok(v) => return Ok(v),
                 Err(LensError::Offline(why)) => tried.push(why),
                 Err(other) => return Err(other),
             }
+        }
+        if let Some(v) = local_empty {
+            return Ok(v);
         }
         Err(LensError::Offline(format!(
             "no overpass mirror answered: {}",
@@ -242,6 +336,25 @@ pub fn parse_overpass_venues(
     let mut seen = HashSet::new();
     out.retain(|v| seen.insert(v.name.to_lowercase()));
     Ok(out)
+}
+
+#[cfg(test)]
+mod local_tests {
+    use super::*;
+
+    #[test]
+    fn local_overpass_only_for_queries_inside_coverage() {
+        let vienna = build_overpass_ql(48.2082, 16.3738, 250);
+        let tokyo = build_overpass_ql(35.6812, 139.7671, 250);
+        assert_eq!(around_centres(&vienna).len(), 3, "{vienna}");
+        assert!(local_covers(&vienna, LOCAL_OVERPASS_COVERAGE));
+        assert!(!local_covers(&tokyo, LOCAL_OVERPASS_COVERAGE));
+        assert!(!local_covers(
+            "[out:json];node[tourism=museum];out;",
+            LOCAL_OVERPASS_COVERAGE
+        ));
+        assert_eq!(parse_bbox4("3,2,1,4"), None);
+    }
 }
 
 #[cfg(test)]
