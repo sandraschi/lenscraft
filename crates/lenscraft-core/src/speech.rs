@@ -203,6 +203,16 @@ impl SpeechMcpHttp {
         Ok(())
     }
 
+    /// Probe `GET /health` on speech-mcp.
+    pub fn health(&self) -> bool {
+        let url = format!("{}/health", self.base);
+        self.client
+            .get(&url)
+            .timeout(Duration::from_secs(2))
+            .send()
+            .is_ok_and(|r| r.status().is_success())
+    }
+
     /// Stop active host playback via `POST /api/v1/stop`.
     pub fn stop_aloud(&self) -> Result<(), LensError> {
         let url = format!("{}/api/v1/stop", self.base);

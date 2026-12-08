@@ -24,16 +24,30 @@ const ICON_SVG: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 
   <circle cx="96" cy="96" r="24" fill="#d4a853"/>
   <path d="M96 22v18M96 152v18M22 96h18M152 96h18" stroke="#d4a853" stroke-width="8" stroke-linecap="round"/>
 </svg>"##;
-const SW_JS: &str = r#"const CACHE = 'lenscraft-pwa-v1';
+const SW_JS: &str = r#"const CACHE = 'lenscraft-pwa-v2';
 const SHELL = ['/', '/manifest.webmanifest', '/icon.svg'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', e => {
-  e.waitUntil(self.clients.claim());
+  e.waitUntil(
+    caches.keys().then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k))))
+      .then(() => self.clients.claim())
+  );
 });
 self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET' || e.request.url.includes('/api/')) return;
+  const url = new URL(e.request.url);
+  if (url.pathname === '/' || e.request.mode === 'navigate') {
+    e.respondWith(
+      fetch(e.request).then(res => {
+        const copy = res.clone();
+        caches.open(CACHE).then(c => c.put(e.request, copy));
+        return res;
+      }).catch(() => caches.match(e.request))
+    );
+    return;
+  }
   e.respondWith(
     caches.match(e.request).then(cached => cached || fetch(e.request).then(res => {
       const copy = res.clone();
@@ -94,11 +108,13 @@ async fn api_health() -> Response {
         let ollama = OllamaHttp::from_env().and_then(|t| status(&t, DEFAULT_MODEL));
         let speech_url = std::env::var("LENSCRAFT_SPEECH_URL")
             .unwrap_or_else(|_| lenscraft_core::DEFAULT_SPEECH_URL.to_string());
+        let speech_ready = SpeechMcpHttp::from_env().is_ok_and(|s| s.health());
         json!({
             "status": "ok",
             "version": env!("CARGO_PKG_VERSION"),
-            "ollama": ollama.map(|s| json!(s)).unwrap_or_else(|e| json!({"error": e.to_string()})),
+            "ollama": ollama.map(|s| json!(s)).unwrap_or_else(|e| json!({"ready": false, "error": e.to_string()})),
             "speech_url": speech_url,
+            "speech_ready": speech_ready,
         })
     })
     .await;
@@ -109,6 +125,27 @@ async fn api_health() -> Response {
             Json(json!({"error": e.to_string()})),
         )
             .into_response(),
+    }
+}
+
+async fn api_warm() -> Response {
+    let res = tokio::task::spawn_blocking(|| -> Result<Value, LensError> {
+        let ollama = OllamaHttp::from_env()?;
+        let body = json!({
+            "model": DEFAULT_MODEL,
+            "stream": false,
+            "keep_alive": "15m",
+            "options": {"num_predict": 1},
+            "messages": [{"role": "user", "content": "ok"}]
+        });
+        let _ = lenscraft_core::VisionTransport::chat(&ollama, &body)?;
+        Ok(json!({"warm": true, "model": DEFAULT_MODEL}))
+    })
+    .await;
+    match res {
+        Ok(Ok(v)) => Json(v).into_response(),
+        Ok(Err(e)) => err_resp(&e),
+        Err(e) => err_resp(&LensError::Protocol(e.to_string())),
     }
 }
 
@@ -151,6 +188,8 @@ struct IdentifyReq {
     length: Option<String>,
     #[serde(default)]
     ground: Option<bool>,
+    #[serde(default)]
+    museum_slug: Option<String>,
 }
 
 async fn api_identify(Json(req): Json<IdentifyReq>) -> Response {
@@ -203,11 +242,30 @@ async fn api_identify(Json(req): Json<IdentifyReq>) -> Response {
         } else {
             None
         };
+        let pack_matches = req
+            .museum_slug
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .and_then(|slug| {
+                let path = std::path::PathBuf::from(format!("packs/{}.json", slug.to_lowercase()));
+                lenscraft_core::load_pack(&path).ok()
+            })
+            .and_then(|pack| {
+                let hint_txt = if id_res.label_text.is_empty() {
+                    id_res.candidates.first().map(|c| c.title.as_str())
+                } else {
+                    Some(id_res.label_text.as_str())
+                };
+                match_collection(&pack, &prepared, hint_txt, 3).ok()
+            })
+            .unwrap_or_default();
         let world = lookup_world(grounding.as_ref(), &id_res);
         Ok(json!({
             "identify": id_res,
             "grounding": grounding,
             "explanation": explanation,
+            "pack_matches": pack_matches,
             "world": world,
         }))
     })
@@ -558,6 +616,43 @@ async fn api_museum_floorplan_image(
     }
 }
 
+#[derive(Deserialize)]
+struct ExplainReq {
+    identify: IdentifyResult,
+    #[serde(default)]
+    grounding: Option<GroundingInfo>,
+    #[serde(default = "default_3m")]
+    length: String,
+    #[serde(default = "default_en")]
+    language: String,
+}
+
+fn default_3m() -> String {
+    "3m".to_string()
+}
+
+async fn api_explain(Json(req): Json<ExplainReq>) -> Response {
+    let res = tokio::task::spawn_blocking(move || -> Result<Value, LensError> {
+        let preset = LengthPreset::parse(&req.length)?;
+        let ollama = OllamaHttp::from_env()?;
+        let exp = explain(
+            &ollama,
+            &req.identify,
+            req.grounding.as_ref(),
+            preset,
+            &req.language,
+            "",
+        )?;
+        Ok(json!({"explanation": exp}))
+    })
+    .await;
+    match res {
+        Ok(Ok(v)) => Json(v).into_response(),
+        Ok(Err(e)) => err_resp(&e),
+        Err(e) => err_resp(&LensError::Protocol(e.to_string())),
+    }
+}
+
 pub fn build_router() -> Router {
     Router::new()
         .route("/", get(index_html))
@@ -565,8 +660,10 @@ pub fn build_router() -> Router {
         .route("/sw.js", get(pwa_sw))
         .route("/icon.svg", get(pwa_icon))
         .route("/api/health", get(api_health))
+        .route("/api/warm", post(api_warm))
         .route("/api/venues", post(api_venues))
         .route("/api/identify", post(api_identify))
+        .route("/api/explain", post(api_explain))
         .route("/api/reground", post(api_reground))
         .route("/api/tts", post(api_tts))
         .route("/api/transcribe", post(api_transcribe))

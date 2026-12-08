@@ -1,5 +1,13 @@
 # Changelog - lenscraft
 
+## Unreleased - iPhone Safari PWA + Goliath backend (2026-12-08)
+- `lenscraft-mcp`: upgraded service worker (`lenscraft-pwa-v2`) to network-first with cache fallback for `/` and navigation requests, cleaning old caches on activate so iOS Safari does not pin stale PWA HTML.
+- `lenscraft-mcp`: added `POST /api/warm` (1-token `keep_alive: "15m"` ping to Ollama so `gemma4:12b` preloads into VRAM on PWA open) and `POST /api/explain` for progressive two-step identify-then-explain flow.
+- `lenscraft-mcp`: `POST /api/identify` now accepts `museum_slug`, runs server-side pack matching against `packs/{slug}.json` (0 KB uploaded from iPhone), returns `pack_matches`, and skips blocking explanation when `length` is omitted.
+- `lenscraft-mcp` / `lenscraft-core`: `GET /api/health` now reports `speech_ready` via `SpeechMcpHttp::health()`.
+- Mobile PWA (`mobile_ui.html`): added fixed iOS bottom tab bar (Lens / Museums / 3D / Visits) with safe-area bottom inset, live Goliath health pill, equal-weight Shoot Artwork + Shoot Wall Label buttons, language (`en`/`de`/`ja`) and voice (`kokoro`/`windows`/`browser`) selectors, Safari `audio/mp4` (`question.m4a`) MediaRecorder support, iOS `<audio>` autoplay unlock via synchronous silent WAV on tap, and sentence N+1 WAV prefetching.
+- Added `scripts/install-lens-service.ps1` to build and register `lenscraft-mcp serve --port 11265` persistently via NSSM (elevated) or per-user Scheduled Task (`LensCraftServer`) alongside `tailscale-serve.ps1`.
+
 ## Unreleased - local Overpass (2026-12-03)
 - Venue search asks the local Overpass from giscraft's `deploy/overpass/compose.yaml` (127.0.0.1:11264, Austria) first when the search centre lies in its coverage (`LENSCRAFT_OVERPASS_LOCAL`, `LENSCRAFT_OVERPASS_LOCAL_BBOX`); not running means an instant refusal and the mirrors as before; an empty local answer is checked against a mirror.
 - Mirror list: kumi.systems removed (gone), overpass.private.coffee added, overpass-api.de moved last (mostly 502 at capacity). Identifying User-Agent with the repo URL.
