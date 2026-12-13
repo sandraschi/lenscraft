@@ -41,6 +41,10 @@ Pure JSON-RPC over `stdio` exposing: `lens_identify`, `lens_status`, `lens_venue
 - Photograph the wall label alongside the artwork whenever possible: label agreement upgrades the verdict from `likely` to `identified`.
 - Use `--mode label` (`F6`) for dense plaques, inscriptions, or maps.
 - For mobile use in museums, run `lenscraft-mcp serve` and `scripts/tailscale-serve.ps1` so iPhone Safari gets HTTPS access to camera, GPS, compass, and microphone.
+- Pass `--place` with the museum's name (for example "Kunsthistorisches Museum Wien") to narrow
+  the identification.
+- Use `explain --length 3m` for a three-minute audio-guide text of the artwork.
+- The F-keys follow the work order: F5 identify, F6 wall label, F7 ground, F8 guide.
 
 ## 5. Common Pitfalls & Safety
 - Recognition alone misidentified famous works in ~1 in 5 live tests, so LensCraft never marks recognition-only answers as `identified`.
