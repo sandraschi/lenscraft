@@ -23,7 +23,7 @@ $Exe = Join-Path $RepoRoot "target\debug\lenscraft-mcp.exe"
 foreach ($w in $Iconic) {
     Write-Host "Prepping 3D world for $($w.Title) ($($w.Qid))..."
     if ($UseSplatcraftMarble) {
-        $splatCli = "D:\Dev\repos\splatcraft\target\debug\splatcraft-cli.exe"
+        $splatCli = if ($env:SPLATCRAFT_CLI) { $env:SPLATCRAFT_CLI } else { Join-Path (Split-Path -Parent $RepoRoot) "splatcraft\target\debug\splatcraft-cli.exe" }
         if (-not (Test-Path $splatCli)) {
             Write-Warning "splatcraft-cli.exe not found at $splatCli"
             continue
