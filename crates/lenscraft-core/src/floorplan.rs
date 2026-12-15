@@ -172,6 +172,13 @@ pub fn parse_overpass_floorplan(slug: &str, museum_name: &str, raw: &Value) -> M
 
     let span_lon = (max_lon - min_lon).max(1e-6);
     let span_lat = (max_lat - min_lat).max(1e-6);
+    let mid_lat = 0.5 * (min_lat + max_lat);
+    let cos_lat = mid_lat.to_radians().cos().abs().max(0.1);
+    let metric_w = span_lon * cos_lat;
+    let metric_h = span_lat;
+    let max_span = metric_w.max(metric_h).max(1e-6);
+    let pad_x = 0.05 + 0.45 * (1.0 - metric_w / max_span);
+    let pad_y = 0.05 + 0.45 * (1.0 - metric_h / max_span);
     let mut by_level: BTreeMap<String, Vec<FloorRoom>> = BTreeMap::new();
 
     for r in raw_rooms {
@@ -179,8 +186,8 @@ pub fn parse_overpass_floorplan(slug: &str, museum_name: &str, raw: &Value) -> M
             .pts
             .iter()
             .map(|&(lo, la)| {
-                let x = 0.05 + 0.90 * ((lo - min_lon) / span_lon);
-                let y = 0.95 - 0.90 * ((la - min_lat) / span_lat);
+                let x = pad_x + 0.90 * (((lo - min_lon) * cos_lat) / max_span);
+                let y = 1.0 - (pad_y + 0.90 * ((la - min_lat) / max_span));
                 (x, y)
             })
             .collect();
@@ -299,12 +306,16 @@ pub fn fetch_floorplan_image_bytes(url: &str, cache_path: &Path) -> Result<Vec<u
         return std::fs::read(cache_path)
             .map_err(|e| LensError::Io(format!("read cached floorplan failed: {e}")));
     }
-    let client = reqwest::blocking::Client::builder()
-        .connect_timeout(std::time::Duration::from_secs(10))
-        .timeout(std::time::Duration::from_secs(20))
-        .user_agent("lenscraft/0.3 (local museum lens; https://github.com/sandraschi/lenscraft)")
-        .build()
-        .map_err(|e| LensError::Offline(format!("floorplan client: {e}")))?;
+    let client = crate::grounding::apply_env_ca(
+        reqwest::blocking::Client::builder()
+            .connect_timeout(std::time::Duration::from_secs(10))
+            .timeout(std::time::Duration::from_secs(20))
+            .user_agent(
+                "lenscraft/0.3 (local museum lens; https://github.com/sandraschi/lenscraft)",
+            ),
+    )
+    .build()
+    .map_err(|e| LensError::Offline(format!("floorplan client: {e}")))?;
     let resp = client
         .get(url)
         .send()
@@ -412,11 +423,11 @@ pub fn curated_floorplan(slug: &str) -> Option<MuseumFloorplan> {
         "louvre" => Some(MuseumFloorplan {
             museum_slug: m.slug.to_string(),
             museum_name: m.name.to_string(),
-            source: "schematic over historic plan (not to scale)".to_string(),
+            source: "gallery guide (no free architectural plan)".to_string(),
             levels: vec![FloorLevel {
                 level_id: "1".to_string(),
                 label: "Level 1 (Denon, Sully & Richelieu)".to_string(),
-                image_url: Some(commons_filepath("Simple floor plan of the Louvre.svg")),
+                image_url: None,
                 rooms: vec![
                     rect_room(
                         "louvre-711",
@@ -445,77 +456,69 @@ pub fn curated_floorplan(slug: &str) -> Option<MuseumFloorplan> {
                 ],
             }],
         }),
-        "british-museum" => Some(MuseumFloorplan {
+        "national-gallery-london" => Some(MuseumFloorplan {
             museum_slug: m.slug.to_string(),
             museum_name: m.name.to_string(),
-            source: "schematic over historic plan (not to scale)".to_string(),
-            levels: vec![
-                FloorLevel {
-                    level_id: "0".to_string(),
-                    label: "Ground Floor".to_string(),
-                    image_url: Some(commons_filepath(
-                        "Map of Ground Floor, \"British Museum,\" London, 1915.jpg",
-                    )),
-                    rooms: vec![rect_room(
-                        "bm-0",
-                        "Great Court & Sculptures",
-                        "0",
-                        (0.12, 0.15, 0.76, 0.70),
+            source: "verified architectural plan (Wikimedia Commons)".to_string(),
+            levels: vec![FloorLevel {
+                level_id: "1".to_string(),
+                label: "Main Floor (Level 2 Galleries)".to_string(),
+                image_url: Some(commons_filepath("National Gallery 1st floor plan.svg")),
+                rooms: vec![
+                    rect_room(
+                        "ng-sainsbury",
+                        "Sainsbury Wing (Early Renaissance)",
+                        "51-66",
+                        (0.06, 0.45, 0.16, 0.40),
                         &[],
                         None,
-                    )],
-                },
-                FloorLevel {
-                    level_id: "1".to_string(),
-                    label: "First Floor".to_string(),
-                    image_url: Some(commons_filepath(
-                        "Map of First Floor, \"British Museum,\" London, 1915.jpg",
-                    )),
-                    rooms: vec![rect_room(
-                        "bm-1",
-                        "Upper Galleries",
-                        "1",
-                        (0.12, 0.15, 0.76, 0.70),
+                    ),
+                    rect_room(
+                        "ng-west",
+                        "West & Central Galleries (1500-1700)",
+                        "1-32",
+                        (0.26, 0.25, 0.36, 0.50),
                         &[],
                         None,
-                    )],
-                },
-            ],
+                    ),
+                    rect_room(
+                        "ng-east",
+                        "East Galleries (1700-1900, Van Gogh, Turner)",
+                        "33-46",
+                        (0.66, 0.25, 0.26, 0.50),
+                        &[],
+                        None,
+                    ),
+                ],
+            }],
         }),
         "prado" => Some(MuseumFloorplan {
             museum_slug: m.slug.to_string(),
             museum_name: m.name.to_string(),
-            source: "schematic over historic plan (not to scale)".to_string(),
+            source: "verified architectural plan (Wikimedia Commons)".to_string(),
             levels: vec![FloorLevel {
                 level_id: "0".to_string(),
-                label: "Main Galleries".to_string(),
+                label: "Villanueva Building Galleries".to_string(),
                 image_url: Some(commons_filepath("Planta de El Prado.png")),
                 rooms: vec![rect_room(
-                    "prado-main",
-                    "Villanueva Building Galleries",
-                    "Main",
-                    (0.10, 0.15, 0.80, 0.70),
-                    &[],
-                    None,
+                    "prado-bosch",
+                    "Flemish & Bosch (Garden of Earthly Delights)",
+                    "56A",
+                    (0.18, 0.28, 0.22, 0.24),
+                    &["Q321303"],
+                    Some("Q321303"),
                 )],
             }],
         }),
         _ => Some(MuseumFloorplan {
             museum_slug: m.slug.to_string(),
             museum_name: m.name.to_string(),
-            source: "schematic placeholder (no plan available)".to_string(),
+            source: "gallery guide (no free architectural plan)".to_string(),
             levels: vec![FloorLevel {
                 level_id: "0".to_string(),
-                label: "Main Galleries".to_string(),
+                label: "Collection Highlights".to_string(),
                 image_url: None,
-                rooms: vec![rect_room(
-                    "main-hall",
-                    "Permanent Collection Highlights",
-                    "Main",
-                    (0.08, 0.15, 0.84, 0.70),
-                    &[],
-                    None,
-                )],
+                rooms: Vec::new(),
             }],
         }),
     }
@@ -536,7 +539,7 @@ pub fn resolve_floorplan(
         return serde_json::from_str(&raw)
             .map_err(|e| LensError::Protocol(format!("parse floorplan failed: {e}")));
     }
-    let mut fp = curated_floorplan(m.slug)
+    let fp = curated_floorplan(m.slug)
         .ok_or_else(|| LensError::Protocol(format!("no floorplan for '{}'", m.slug)))?;
     if fp.levels.iter().all(|l| l.image_url.is_none()) {
         if let Some(t) = overpass {
@@ -545,14 +548,6 @@ pub fn resolve_floorplan(
                 let osm_fp = parse_overpass_floorplan(m.slug, m.name, &raw);
                 if !osm_fp.levels.is_empty() {
                     return Ok(osm_fp);
-                }
-            }
-        }
-        if let Ok(kc) = crate::grounding::HttpKnowledgeClient::new() {
-            if let Ok(Some(url)) = search_commons_floorplan(&kc, m.name) {
-                if let Some(first) = fp.levels.first_mut() {
-                    first.image_url = Some(url);
-                    fp.source = "commons-search".to_string();
                 }
             }
         }

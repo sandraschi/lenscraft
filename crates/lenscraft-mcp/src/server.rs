@@ -24,7 +24,7 @@ const ICON_SVG: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 
   <circle cx="96" cy="96" r="24" fill="#d4a853"/>
   <path d="M96 22v18M96 152v18M22 96h18M152 96h18" stroke="#d4a853" stroke-width="8" stroke-linecap="round"/>
 </svg>"##;
-const SW_JS: &str = r#"const CACHE = 'lenscraft-pwa-v4';
+const SW_JS: &str = r#"const CACHE = 'lenscraft-pwa-v5';
 const SHELL = ['/', '/manifest.webmanifest', '/icon.svg'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));

@@ -185,12 +185,16 @@
     <div id="museumList" style="max-height:220px;overflow-y:auto;margin-top:8px"></div>
     <div id="floorplanBox" style="display:none;margin-top:10px;border-top:1px solid var(--bd);padding-top:10px">
       <div class="row" style="justify-content:space-between">
-        <strong id="fpTitle"></strong>
+        <div>
+          <strong id="fpTitle"></strong>
+          <div id="fpSource" style="font-size:0.75rem;color:var(--muted)"></div>
+        </div>
         <div class="row" style="gap:4px">
           <div id="fpLevels" class="row" style="gap:4px"></div>
-          <button class="sm" onclick="fpZoomBy(1.35)">+</button>
-          <button class="sm" onclick="fpZoomBy(0.74)">-</button>
-          <button class="sm" onclick="fpResetZoom()">1x</button>
+          <button class="sm" id="fpPinsBtn" onclick="toggleFpPins()" style="display:none">Pins: Off</button>
+          <button class="sm" id="fpZoomInBtn" onclick="fpZoomBy(1.35)">+</button>
+          <button class="sm" id="fpZoomOutBtn" onclick="fpZoomBy(0.74)">-</button>
+          <button class="sm" id="fpZoomRstBtn" onclick="fpResetZoom()">1x</button>
         </div>
       </div>
       <div id="fpViewport" class="fp-viewport">
@@ -199,7 +203,8 @@
           <svg id="fpSvg" viewBox="0 0 100 100" style="position:absolute;inset:0;width:100%;height:100%"></svg>
         </div>
       </div>
-      <div id="fpRoomInfo" class="toast" style="margin-top:6px">Pinch to zoom, drag to pan, tap a room to inspect or launch 3D walk-in.</div>
+      <div id="fpRoomInfo" class="toast" style="margin-top:6px"></div>
+      <div id="fpRoomsList" class="row" style="margin-top:8px;gap:6px"></div>
     </div>
   </div>
 </section>
@@ -891,42 +896,120 @@ async function selectMuseum(slug) {
   });
   if (activeFp.levels && activeFp.levels.length) renderFloorLevel(0);
 }
+let fpShowPins = false;
+let fpActiveLevelIdx = 0;
+
+function toggleFpPins() {
+  fpShowPins = !fpShowPins;
+  const btn = document.getElementById('fpPinsBtn');
+  if (btn) btn.textContent = fpShowPins ? 'Pins: On' : 'Pins: Off';
+  renderFloorLevel(fpActiveLevelIdx);
+}
+
+function showFpRoomDetail(rm, lvLabel) {
+  const wBtn = rm.world_qid ? ` <button class="sm primary" onclick="switchTab('3d');loadWorldPly('${escHtml(rm.world_qid)}','${escHtml(rm.name)}')">Walk 3D</button>` : '';
+  document.getElementById('fpRoomInfo').innerHTML = `<strong>${escHtml(rm.name)}</strong> (${escHtml(rm.room_number || lvLabel)})${wBtn}`;
+}
+
 function renderFloorLevel(idx) {
   const lv = activeFp?.levels?.[idx];
   if (!lv) return;
+  fpActiveLevelIdx = idx;
   fpResetZoom();
+  const vp = document.getElementById('fpViewport');
   const img = document.getElementById('fpImg');
   const svg = document.getElementById('fpSvg');
-  if (lv.image_url) {
+  const pinsBtn = document.getElementById('fpPinsBtn');
+  const roomsList = document.getElementById('fpRoomsList');
+  const info = document.getElementById('fpRoomInfo');
+  document.getElementById('fpSource').textContent = activeFp.source || '';
+
+  const hasImg = Boolean(lv.image_url);
+  const hasRooms = Boolean(lv.rooms && lv.rooms.length);
+  const showCanvas = hasImg || hasRooms;
+
+  vp.style.display = showCanvas ? 'block' : 'none';
+  ['fpZoomInBtn', 'fpZoomOutBtn', 'fpZoomRstBtn'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.style.display = showCanvas ? 'inline-block' : 'none';
+  });
+  pinsBtn.style.display = (hasImg && hasRooms) ? 'inline-block' : 'none';
+  pinsBtn.textContent = fpShowPins ? 'Pins: On' : 'Pins: Off';
+
+  svg.innerHTML = '';
+  roomsList.innerHTML = '';
+
+  if (hasImg) {
+    vp.style.background = '#f6f4ee';
     img.src = `/api/museums/${activeFp.museum_slug}/floorplan/image/${idx}`;
     img.style.display = 'block';
+    info.textContent = 'Pinch to zoom, drag to pan. Tap a gallery chip below to inspect or walk 3D.';
+    if (fpShowPins && hasRooms) {
+      lv.rooms.forEach(rm => {
+        const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+        g.style.cursor = 'pointer';
+        g.onclick = () => showFpRoomDetail(rm, lv.level_id);
+        const cx = (rm.center[0] * 100).toFixed(1), cy = (rm.center[1] * 100).toFixed(1);
+        const circ = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+        circ.setAttribute('cx', cx); circ.setAttribute('cy', cy); circ.setAttribute('r', '3.4');
+        circ.setAttribute('fill', rm.world_qid ? '#d4a853' : '#1e293b');
+        circ.setAttribute('stroke', '#ffffff'); circ.setAttribute('stroke-width', '0.7');
+        g.appendChild(circ);
+        const txt = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+        txt.setAttribute('x', cx); txt.setAttribute('y', (rm.center[1] * 100 + 1.1).toFixed(1));
+        txt.setAttribute('text-anchor', 'middle');
+        txt.setAttribute('fill', rm.world_qid ? '#141008' : '#f8fafc');
+        txt.setAttribute('font-size', '2.5');
+        txt.setAttribute('font-weight', '700');
+        txt.textContent = (rm.room_number || rm.name.slice(0, 3)).slice(0, 4);
+        g.appendChild(txt);
+        svg.appendChild(g);
+      });
+    }
+  } else if (hasRooms) {
+    vp.style.background = '#0f1520';
+    img.style.display = 'none';
+    info.textContent = 'Vector gallery map (pinch to zoom, tap a room to inspect).';
+    lv.rooms.forEach(rm => {
+      const pts = rm.polygon.map(p => `${(p[0]*100).toFixed(1)},${(p[1]*100).toFixed(1)}`).join(' ');
+      const poly = document.createElementNS('http://www.w3.org/2000/svg', 'polygon');
+      poly.setAttribute('points', pts);
+      poly.setAttribute('fill', rm.world_qid ? 'rgba(212,168,83,0.22)' : '#1a2334');
+      poly.setAttribute('stroke', rm.world_qid ? '#d4a853' : '#64748b');
+      poly.setAttribute('stroke-width', '0.55');
+      poly.style.cursor = 'pointer';
+      poly.onclick = () => showFpRoomDetail(rm, lv.level_id);
+      svg.appendChild(poly);
+      const xs = rm.polygon.map(p => p[0]), ys = rm.polygon.map(p => p[1]);
+      const span = Math.min(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
+      if (span >= 0.08) {
+        const txt = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+        txt.setAttribute('x', (rm.center[0]*100).toFixed(1));
+        txt.setAttribute('y', (rm.center[1]*100 + 1.0).toFixed(1));
+        txt.setAttribute('text-anchor', 'middle');
+        txt.setAttribute('fill', '#e2e8f0');
+        txt.setAttribute('font-size', '2.8');
+        txt.style.pointerEvents = 'none';
+        txt.textContent = rm.room_number || rm.name.slice(0, 14);
+        svg.appendChild(txt);
+      }
+    });
   } else {
     img.style.display = 'none';
+    const m = allMuseums.find(x => x.slug === activeFp.museum_slug);
+    const hl = m && m.highlights ? m.highlights.map(escHtml).join(' · ') : '';
+    info.innerHTML = `No free architectural floorplan image available for this museum.${hl ? `<br/><span style="color:var(--fg)">Highlights: ${hl}</span>` : ''}`;
   }
-  svg.innerHTML = '';
-  lv.rooms.forEach(rm => {
-    const pts = rm.polygon.map(p => `${(p[0]*100).toFixed(1)},${(p[1]*100).toFixed(1)}`).join(' ');
-    const poly = document.createElementNS('http://www.w3.org/2000/svg', 'polygon');
-    poly.setAttribute('points', pts);
-    poly.setAttribute('fill', rm.world_qid ? 'rgba(212,168,83,0.28)' : 'rgba(154,163,178,0.16)');
-    poly.setAttribute('stroke', rm.world_qid ? '#d4a853' : '#64748b');
-    poly.setAttribute('stroke-width', '0.7');
-    poly.style.cursor = 'pointer';
-    poly.onclick = () => {
-      const wBtn = rm.world_qid ? ` <button class="sm primary" onclick="switchTab('3d');loadWorldPly('${rm.world_qid}','${rm.name}')">Walk 3D</button>` : '';
-      document.getElementById('fpRoomInfo').innerHTML = `<strong>${escHtml(rm.name)}</strong> (${escHtml(rm.room_number || lv.level_id)})${wBtn}`;
-    };
-    svg.appendChild(poly);
-    const txt = document.createElementNS('http://www.w3.org/2000/svg', 'text');
-    txt.setAttribute('x', (rm.center[0]*100).toFixed(1));
-    txt.setAttribute('y', (rm.center[1]*100).toFixed(1));
-    txt.setAttribute('text-anchor', 'middle');
-    txt.setAttribute('fill', '#e2e8f0');
-    txt.setAttribute('font-size', '3.4');
-    txt.style.pointerEvents = 'none';
-    txt.textContent = rm.room_number || rm.name.slice(0, 12);
-    svg.appendChild(txt);
-  });
+
+  if (hasRooms) {
+    lv.rooms.forEach(rm => {
+      const b = document.createElement('button');
+      b.className = 'sm' + (rm.world_qid ? ' primary' : '');
+      b.textContent = (rm.room_number ? `${rm.room_number}: ` : '') + rm.name + (rm.world_qid ? ' [3D]' : '');
+      b.onclick = () => showFpRoomDetail(rm, lv.level_id);
+      roomsList.appendChild(b);
+    });
+  }
 }
 
 // Pinch-zoom and drag-pan for floorplan viewport
