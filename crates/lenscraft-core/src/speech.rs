@@ -81,9 +81,16 @@ impl SpeechMcpHttp {
                 "speech-mcp url must start with http:// or https://, got '{base}'"
             )));
         }
-        let client = reqwest::blocking::Client::builder()
+        let is_loopback = base.starts_with("http://127.0.0.1")
+            || base.starts_with("http://localhost")
+            || base.starts_with("http://[::1]");
+        let mut builder = reqwest::blocking::Client::builder()
             .connect_timeout(Duration::from_secs(5))
-            .timeout(TTS_TIMEOUT)
+            .timeout(TTS_TIMEOUT);
+        if is_loopback {
+            builder = builder.no_proxy();
+        }
+        let client = builder
             .build()
             .map_err(|e| LensError::Offline(format!("speech client: {e}")))?;
         Ok(Self { base, client })
