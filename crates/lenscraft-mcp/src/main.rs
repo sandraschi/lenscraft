@@ -119,6 +119,11 @@ enum Cmd {
         #[arg(long)]
         json: bool,
     },
+    /// Hydrate missing 24-dim visual color signatures in an existing collection pack JSON
+    PackHydrate {
+        #[arg(long)]
+        pack: PathBuf,
+    },
     /// List ready 3D walk-in worlds in the DB
     WorldList,
     /// Generate a local 3D relief PLY from a painting photo and register it in worlds_db.json
@@ -1026,6 +1031,33 @@ fn main() {
                 0
             }
         }
+        Cmd::PackHydrate { pack } => match lenscraft_core::load_pack(&pack) {
+            Ok(mut p) => match lenscraft_core::hydrate_pack_signatures(&mut p) {
+                Ok(newly_hydrated) => match save_pack(&p, &pack) {
+                    Ok(()) => {
+                        let total_hydrated = p
+                            .items
+                            .iter()
+                            .filter(|it| it.signature.iter().any(|&v| v.abs() > 1e-6))
+                            .count();
+                        println!(
+                            "{:#}",
+                            json!({
+                                "path": pack.display().to_string(),
+                                "museum": p.museum,
+                                "total": p.items.len(),
+                                "newly_hydrated": newly_hydrated,
+                                "total_hydrated": total_hydrated,
+                            })
+                        );
+                        0
+                    }
+                    Err(e) => emit_error(&err_value("lens_pack_hydrate", &e), true),
+                },
+                Err(e) => emit_error(&err_value("lens_pack_hydrate", &e), true),
+            },
+            Err(e) => emit_error(&err_value("lens_pack_hydrate", &e), true),
+        },
         Cmd::WorldList => match WorldDb::load(Path::new(DEFAULT_WORLD_DB_PATH)) {
             Ok(db) => {
                 println!("{}", serde_json::json!({"worlds": db.list_ready()}));

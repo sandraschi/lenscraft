@@ -308,16 +308,24 @@ pub fn build_wikidata_pack(
 }
 
 /// Download Commons thumbnails (`?width=256`) and populate 24-dim `signature` vectors
-/// for overnight/offline pack preparation. Individual download failures are skipped.
+/// for overnight/offline pack preparation. Skips items that already have a non-zero
+/// signature (resumable), paces requests politely, and retries once on HTTP 429.
 pub fn hydrate_pack_signatures(pack: &mut CollectionPack) -> Result<usize, LensError> {
-    let client = reqwest::blocking::Client::builder()
-        .connect_timeout(std::time::Duration::from_secs(10))
-        .timeout(std::time::Duration::from_secs(20))
-        .user_agent("lenscraft/0.2 (local museum lens; https://github.com/sandraschi/lenscraft)")
-        .build()
-        .map_err(|e| LensError::Offline(format!("signature client: {e}")))?;
+    let client = crate::grounding::apply_env_ca(
+        reqwest::blocking::Client::builder()
+            .connect_timeout(std::time::Duration::from_secs(10))
+            .timeout(std::time::Duration::from_secs(20))
+            .user_agent(
+                "lenscraft/0.4 (local museum lens; https://github.com/sandraschi/lenscraft)",
+            ),
+    )
+    .build()
+    .map_err(|e| LensError::Offline(format!("signature client: {e}")))?;
     let mut hydrated = 0usize;
     for item in &mut pack.items {
+        if item.signature.iter().any(|&v| v.abs() > 1e-6) {
+            continue;
+        }
         if item.image_url.trim().is_empty() {
             continue;
         }
@@ -326,9 +334,17 @@ pub fn hydrate_pack_signatures(pack: &mut CollectionPack) -> Result<usize, LensE
         } else {
             format!("{}?width=256", item.image_url)
         };
-        let Ok(resp) = client.get(&thumb_url).send() else {
-            continue;
+        let mut resp = match client.get(&thumb_url).send() {
+            Ok(r) => r,
+            Err(_) => continue,
         };
+        if resp.status().as_u16() == 429 {
+            std::thread::sleep(std::time::Duration::from_secs(2));
+            resp = match client.get(&thumb_url).send() {
+                Ok(r) => r,
+                Err(_) => continue,
+            };
+        }
         if !resp.status().is_success() {
             continue;
         }
@@ -341,6 +357,7 @@ pub fn hydrate_pack_signatures(pack: &mut CollectionPack) -> Result<usize, LensE
                 hydrated += 1;
             }
         }
+        std::thread::sleep(std::time::Duration::from_millis(120));
     }
     Ok(hydrated)
 }
