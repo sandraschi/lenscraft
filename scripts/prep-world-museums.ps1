@@ -9,9 +9,12 @@ $RepoRoot = Split-Path -Parent $PSScriptRoot
 $PacksDir = Join-Path $RepoRoot "packs"
 if (-not (Test-Path $PacksDir)) { New-Item -ItemType Directory -Path $PacksDir | Out-Null }
 
-$Exe = Join-Path $RepoRoot "target\debug\lenscraft-mcp.exe"
+$ReleaseExe = Join-Path $RepoRoot "target\release\lenscraft-mcp.exe"
+$DebugExe = Join-Path $RepoRoot "target\debug\lenscraft-mcp.exe"
+$Exe = if (Test-Path $ReleaseExe) { $ReleaseExe } else { $DebugExe }
 if (-not (Test-Path $Exe)) {
-    & cargo build --manifest-path (Join-Path $RepoRoot "Cargo.toml") -p lenscraft-mcp
+    & cargo build --manifest-path (Join-Path $RepoRoot "Cargo.toml") -p lenscraft-mcp --release
+    $Exe = $ReleaseExe
 }
 
 $WorldMuseums = @(

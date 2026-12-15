@@ -845,18 +845,31 @@ function fpZoomBy(factor, cx, cy) {
 
 async function openMuseumsDrawer() {
   if (!allMuseums.length) {
-    const q = state.lat != null ? `?lat=${state.lat}&lon=${state.lon}` : '';
-    const r = await fetch(`/api/museums${q}`);
-    const d = await r.json();
-    allMuseums = d.museums || [];
+    try {
+      const q = state.lat != null ? `?lat=${state.lat}&lon=${state.lon}` : '';
+      const r = await fetch(`/api/museums${q}`);
+      const d = await r.json();
+      allMuseums = d.museums || [];
+      syncMuseumSelect();
+    } catch {}
   }
   renderMuseumList();
+}
+function syncMuseumSelect() {
+  const sel = document.getElementById('museumSlug');
+  if (!sel || !allMuseums.length) return;
+  const cur = sel.value || 'khm';
+  sel.innerHTML = '<option value="">No Pack</option>' +
+    allMuseums.map(m => `<option value="${escHtml(m.slug)}" ${m.slug === cur ? 'selected' : ''}>${escHtml(m.name)}${m.has_pack ? ' [Pack]' : ''}</option>`).join('');
 }
 function renderMuseumList() {
   const q = (document.getElementById('museumSearch').value || '').trim().toLowerCase();
   const listEl = document.getElementById('museumList');
   const hits = allMuseums.filter(m => !q || m.name.toLowerCase().includes(q) || m.city.toLowerCase().includes(q) || m.country.toLowerCase().includes(q));
-  listEl.innerHTML = hits.map(m => `<div class="sec" style="cursor:pointer" onclick="selectMuseum('${m.slug}')"><strong>${m.name}</strong> <span class="pill">${m.city}, ${m.country}</span><br/><span style="color:var(--muted);font-size:0.82rem">${m.highlights.join(' · ')}</span></div>`).join('');
+  listEl.innerHTML = hits.map(m => {
+    const packTag = m.has_pack ? ' <span class="tag sourced">Pack</span>' : '';
+    return `<div class="sec" style="cursor:pointer" onclick="selectMuseum('${m.slug}')"><strong>${escHtml(m.name)}</strong>${packTag} <span class="pill">${escHtml(m.city)}, ${escHtml(m.country)}</span><br/><span style="color:var(--muted);font-size:0.82rem">${m.highlights.map(escHtml).join(' · ')}</span></div>`;
+  }).join('');
 }
 async function selectMuseum(slug) {
   const m = allMuseums.find(x => x.slug === slug);
@@ -1297,6 +1310,7 @@ async function openWorldsDrawer() {
   c.addEventListener('pointercancel', endPtr);
 })();
 loadVisits();
+openMuseumsDrawer();
 </script>
 </body>
 </html>

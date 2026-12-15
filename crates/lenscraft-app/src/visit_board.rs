@@ -6,9 +6,15 @@ use craft_biz_ui::kanban::{Board, Card, Column, Event};
 use craft_biz_ui::Tone;
 use egui::{Context, RichText};
 use lenscraft_core::{column_title, default_board_path, NewVisit, VisitBoard, BOARD_COLUMNS};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant, SystemTime};
 
 const UNDO_DEPTH: usize = 30;
+const SYNC_POLL_INTERVAL: Duration = Duration::from_secs(2);
+
+fn file_mtime(path: &Path) -> Option<SystemTime> {
+    std::fs::metadata(path).ok().and_then(|m| m.modified().ok())
+}
 
 /// Fields of the "add a work" form.
 #[derive(Debug, Clone, Default)]
@@ -32,6 +38,8 @@ pub struct BoardUi {
     undo: Vec<VisitBoard>,
     add: Option<AddDraft>,
     note_draft: String,
+    last_mtime: Option<SystemTime>,
+    last_check: Instant,
 }
 
 fn tone(column: &str) -> Tone {
@@ -47,6 +55,7 @@ fn tone(column: &str) -> Tone {
 impl BoardUi {
     pub fn load() -> Self {
         let path = default_board_path();
+        let last_mtime = file_mtime(&path);
         let (board, load_error) = match VisitBoard::load(&path) {
             Ok(b) => (b, None),
             Err(e) => (VisitBoard::default(), Some(e.to_string())),
@@ -60,12 +69,15 @@ impl BoardUi {
             undo: Vec::new(),
             add: None,
             note_draft: String::new(),
+            last_mtime,
+            last_check: Instant::now(),
         }
     }
 
     /// A board at a given path (tests, other data folders).
     #[cfg(test)]
     pub fn from_parts(board: VisitBoard, path: PathBuf, load_error: Option<String>) -> Self {
+        let last_mtime = file_mtime(&path);
         Self {
             open: true,
             board,
@@ -75,14 +87,46 @@ impl BoardUi {
             undo: Vec::new(),
             add: None,
             note_draft: String::new(),
+            last_mtime,
+            last_check: Instant::now(),
         }
     }
 
-    fn save(&self) -> Result<(), String> {
+    /// Reload `visits.json` if it was modified externally (e.g. from the iPhone PWA or CLI).
+    pub fn reload_if_changed(&mut self, force: bool) -> Option<String> {
+        let mtime = file_mtime(&self.path);
+        if !force && mtime == self.last_mtime {
+            return None;
+        }
+        self.last_mtime = mtime;
+        match VisitBoard::load(&self.path) {
+            Ok(fresh) => {
+                self.board = fresh;
+                self.load_error = None;
+                if let Some(sel) = &self.selected {
+                    if let Some(c) = self.board.cards.iter().find(|c| &c.id == sel) {
+                        self.note_draft = c.note.clone();
+                    } else {
+                        self.selected = None;
+                        self.note_draft.clear();
+                    }
+                }
+                Some("Visit board synced from disk.".to_string())
+            }
+            Err(e) => {
+                self.load_error = Some(e.to_string());
+                Some(format!("Board reload failed: {e}"))
+            }
+        }
+    }
+
+    fn save(&mut self) -> Result<(), String> {
         if let Some(e) = &self.load_error {
             return Err(format!("not saved, the board file could not be read: {e}"));
         }
-        self.board.save(&self.path).map_err(|e| e.to_string())
+        self.board.save(&self.path).map_err(|e| e.to_string())?;
+        self.last_mtime = file_mtime(&self.path);
+        Ok(())
     }
 
     fn snapshot(&mut self) {
@@ -94,6 +138,11 @@ impl BoardUi {
 
     /// Change the board, save, and undo the change in memory if it could not be saved.
     fn commit(&mut self, change: impl FnOnce(&mut VisitBoard) -> Result<String, String>) -> String {
+        if let Some(e) = &self.load_error {
+            return format!("Board is read-only: {e}");
+        }
+        // Pull any external iPhone/CLI writes before mutating so we never clobber them.
+        let _ = self.reload_if_changed(false);
         if let Some(e) = &self.load_error {
             return format!("Board is read-only: {e}");
         }
@@ -176,6 +225,13 @@ impl BoardUi {
             return None;
         }
         let mut status = None;
+        if self.last_check.elapsed() >= SYNC_POLL_INTERVAL {
+            self.last_check = Instant::now();
+            if let Some(msg) = self.reload_if_changed(false) {
+                status = Some(msg);
+            }
+        }
+        ctx.request_repaint_after(SYNC_POLL_INTERVAL);
         let mut open = self.open;
         egui::Window::new("Visit Board")
             .open(&mut open)
@@ -208,6 +264,9 @@ impl BoardUi {
                                 Err(e) => e,
                             });
                         }
+                    }
+                    if ui.button("Refresh").clicked() {
+                        status = self.reload_if_changed(true);
                     }
                     for (id, title) in BOARD_COLUMNS {
                         ui.weak(format!("{title}: {}", self.board.column(id).len()));
@@ -505,6 +564,38 @@ mod tests {
             std::fs::read_to_string(&path).unwrap_or_default(),
             "{damaged"
         );
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn external_file_change_is_reloaded_without_losing_new_cards() {
+        let path = temp("extsync");
+        let _ = std::fs::remove_file(&path);
+        let mut initial = VisitBoard::default();
+        let _ = initial.add(&NewVisit {
+            column: "want",
+            title: "The Tower of Babel",
+            ..NewVisit::default()
+        });
+        let _ = initial.save(&path);
+
+        let mut ui_state = BoardUi::from_parts(initial, path.clone(), None);
+        assert_eq!(ui_state.board.cards.len(), 1);
+
+        // Simulate an external iPhone POST /api/visits writing a second card.
+        let mut ext = VisitBoard::load(&path).unwrap_or_default();
+        let _ = ext.add(&NewVisit {
+            column: "seen",
+            title: "The Kiss",
+            creator: "Gustav Klimt",
+            ..NewVisit::default()
+        });
+        let _ = ext.save(&path);
+
+        let msg = ui_state.reload_if_changed(true);
+        assert_eq!(msg.as_deref(), Some("Visit board synced from disk."));
+        assert_eq!(ui_state.board.cards.len(), 2);
+        assert!(ui_state.board.cards.iter().any(|c| c.title == "The Kiss"));
         let _ = std::fs::remove_file(&path);
     }
 }

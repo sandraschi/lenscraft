@@ -24,7 +24,7 @@ const ICON_SVG: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 
   <circle cx="96" cy="96" r="24" fill="#d4a853"/>
   <path d="M96 22v18M96 152v18M22 96h18M152 96h18" stroke="#d4a853" stroke-width="8" stroke-linecap="round"/>
 </svg>"##;
-const SW_JS: &str = r#"const CACHE = 'lenscraft-pwa-v3';
+const SW_JS: &str = r#"const CACHE = 'lenscraft-pwa-v4';
 const SHELL = ['/', '/manifest.webmanifest', '/icon.svg'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -429,7 +429,20 @@ async fn api_museums_list(Query(mq): Query<MuseumQuery>) -> Response {
         _ => None,
     };
     let hits = search_museums(mq.q.as_deref(), origin);
-    Json(json!({"museums": hits})).into_response()
+    let enriched: Vec<Value> = hits
+        .into_iter()
+        .filter_map(|m| {
+            let has_pack = std::path::Path::new("packs")
+                .join(format!("{}.json", m.slug))
+                .exists();
+            let mut v = serde_json::to_value(m).ok()?;
+            if let Some(obj) = v.as_object_mut() {
+                obj.insert("has_pack".to_string(), json!(has_pack));
+            }
+            Some(v)
+        })
+        .collect();
+    Json(json!({"museums": enriched})).into_response()
 }
 
 async fn api_museum_floorplan(AxumPath(slug): AxumPath<String>) -> Response {
