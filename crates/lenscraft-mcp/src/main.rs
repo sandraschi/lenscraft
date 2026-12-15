@@ -4,6 +4,7 @@
 //! A failed tool call is an error payload with `isError: true`; a failed CLI call
 //! exits 1.
 mod server;
+mod server_visits;
 
 use clap::{Parser, Subcommand};
 use lenscraft_core::{

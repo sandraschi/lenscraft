@@ -68,6 +68,11 @@
     padding:6px 4px; font-size:0.84rem; font-weight:600; border-radius:8px;
   }
   nav.tabbar button.active { color:var(--accent); background:var(--card2); }
+  .fp-viewport { position:relative; width:100%; height:300px; margin-top:8px; background:var(--card2); border-radius:10px; overflow:hidden; touch-action:none; }
+  .fp-stage { position:relative; width:100%; height:100%; transform-origin:0 0; will-change:transform; }
+  .visit-card { margin-top:8px; padding:10px; border-radius:10px; background:var(--card2); border:1px solid var(--bd); }
+  .chip { padding:5px 9px; font-size:0.78rem; border-radius:99px; border:1px solid var(--bd); background:var(--btn); color:var(--muted); }
+  .chip.active { background:var(--accent); color:var(--accent-fg); border-color:var(--accent); font-weight:700; }
 </style>
 </head>
 <body>
@@ -181,13 +186,20 @@
     <div id="floorplanBox" style="display:none;margin-top:10px;border-top:1px solid var(--bd);padding-top:10px">
       <div class="row" style="justify-content:space-between">
         <strong id="fpTitle"></strong>
-        <div id="fpLevels" class="row"></div>
+        <div class="row" style="gap:4px">
+          <div id="fpLevels" class="row" style="gap:4px"></div>
+          <button class="sm" onclick="fpZoomBy(1.35)">+</button>
+          <button class="sm" onclick="fpZoomBy(0.74)">-</button>
+          <button class="sm" onclick="fpResetZoom()">1x</button>
+        </div>
       </div>
-      <div style="position:relative;width:100%;margin-top:8px;background:var(--card2);border-radius:10px;overflow:hidden">
-        <img id="fpImg" alt="" style="width:100%;display:none;max-height:280px;object-fit:contain" />
-        <svg id="fpSvg" viewBox="0 0 100 100" style="position:relative;width:100%;height:240px"></svg>
+      <div id="fpViewport" class="fp-viewport">
+        <div id="fpStage" class="fp-stage">
+          <img id="fpImg" alt="" style="width:100%;height:100%;display:none;object-fit:contain;pointer-events:none;user-select:none" />
+          <svg id="fpSvg" viewBox="0 0 100 100" style="position:absolute;inset:0;width:100%;height:100%"></svg>
+        </div>
       </div>
-      <div id="fpRoomInfo" class="toast" style="margin-top:6px">Tap a room to inspect artworks or launch 3D walk-in.</div>
+      <div id="fpRoomInfo" class="toast" style="margin-top:6px">Pinch to zoom, drag to pan, tap a room to inspect or launch 3D walk-in.</div>
     </div>
   </div>
 </section>
@@ -195,9 +207,12 @@
 <!-- TAB 3: 3D WORLDS -->
 <section id="tab-3d" class="tabpane">
   <div class="card">
-    <strong id="worldTitle">3D Walk-In Viewer</strong>
+    <div class="row" style="justify-content:space-between">
+      <strong id="worldTitle">3D Walk-In Viewer</strong>
+      <span class="pill" id="worldStats">WebGL2</span>
+    </div>
     <div id="worldList" class="row" style="margin-top:8px"></div>
-    <canvas id="gl3d" width="600" height="360" style="width:100%;height:300px;background:#07090d;border-radius:10px;margin-top:8px;touch-action:none"></canvas>
+    <canvas id="gl3d" width="600" height="360" style="width:100%;height:320px;background:#07090d;border-radius:10px;margin-top:8px;touch-action:none"></canvas>
     <div class="row" style="margin-top:8px;justify-content:center">
       <button class="sm" onclick="camMove(0,0,0.18)">Step In</button>
       <button class="sm" onclick="camMove(0,0,-0.18)">Step Back</button>
@@ -206,6 +221,7 @@
       <button class="sm" onclick="camLookBehind()">Look Behind</button>
       <button class="sm" onclick="camReset()">Reset</button>
     </div>
+    <div class="toast" style="text-align:center">1-finger drag to look · 2-finger pinch to dolly · double-tap to reset</div>
   </div>
 </section>
 
@@ -213,10 +229,32 @@
 <section id="tab-visits" class="tabpane">
   <div class="card">
     <div class="row" style="justify-content:space-between">
-      <strong>Saved Visit Stops (<span id="stopCount">0</span>)</strong>
-      <button class="sm" onclick="exportStops()">Export JSON</button>
+      <strong>Visit Board (<span id="stopCount">0</span>)</strong>
+      <div class="row" style="gap:6px">
+        <span class="pill" id="visitSyncPill">Syncing...</span>
+        <button class="sm" onclick="loadVisits()">Refresh</button>
+        <button class="sm" onclick="toggleEl('addVisitForm')">+ Add</button>
+        <button class="sm" onclick="exportStops()">Export</button>
+      </div>
     </div>
-    <div id="stopsList" style="margin-top:8px;font-size:0.86rem"></div>
+    <div id="addVisitForm" style="display:none;margin-top:10px;padding:10px;background:var(--card2);border-radius:10px;border:1px solid var(--bd)">
+      <div class="row">
+        <input id="newVisitTitle" type="text" placeholder="Artwork title (required)" />
+        <input id="newVisitCreator" type="text" placeholder="Artist" />
+      </div>
+      <div class="row" style="margin-top:6px">
+        <input id="newVisitMuseum" type="text" placeholder="Museum" />
+        <select id="newVisitCol">
+          <option value="want" selected>Want to see</option>
+          <option value="seen">Seen</option>
+          <option value="favourite">Favourites</option>
+          <option value="lookup">Look up later</option>
+        </select>
+        <button class="sm primary" onclick="addManualVisit()">Save</button>
+      </div>
+    </div>
+    <div id="visitFilters" class="row" style="margin-top:10px;gap:6px"></div>
+    <div id="stopsList" style="margin-top:8px;font-size:0.88rem"></div>
   </div>
 </section>
 
@@ -247,8 +285,8 @@ function switchTab(name) {
   document.querySelectorAll('.tabpane').forEach(el => el.classList.toggle('active', el.id === 'tab-' + name));
   document.querySelectorAll('nav.tabbar button').forEach(b => b.classList.toggle('active', b.dataset.tab === name));
   if (name === 'museums') openMuseumsDrawer();
-  if (name === '3d') openWorldsDrawer();
-  if (name === 'visits') renderStops();
+  if (name === '3d') { openWorldsDrawer(); requestAnimationFrame(() => draw3d()); }
+  if (name === 'visits') loadVisits();
 }
 
 function unlockAudio() {
@@ -272,6 +310,7 @@ async function checkHealthAndWarm() {
     if (ok) {
       fetch('/api/warm', { method:'POST' }).then(() => toast('Ready (vision model warm on Goliath).')).catch(() => {});
     }
+    flushVisitsQueue();
   } catch {
     dot.className = 'dot err';
     pill.textContent = 'Offline';
@@ -592,39 +631,218 @@ async function toggleMic() {
   } catch { toast('Microphone unavailable; type your question below.'); }
 }
 
-function getStops() { try { return JSON.parse(localStorage.getItem('lens_stops') || '[]'); } catch { return []; } }
-function renderStops() {
-  const stops = getStops();
-  document.getElementById('stopCount').textContent = stops.length;
-  document.getElementById('stopsList').innerHTML = stops.length
-    ? stops.map(s => `<div class="sec"><strong>${s.title}</strong> (${s.verdict})<br/><span style="color:var(--muted)">${s.place || ''} · ${s.time}</span></div>`).join('')
-    : '<div class="toast">No saved stops yet.</div>';
+let visitBoard = {
+  columns: [
+    { id: 'want', title: 'Want to see' },
+    { id: 'seen', title: 'Seen' },
+    { id: 'favourite', title: 'Favourites' },
+    { id: 'lookup', title: 'Look up later' }
+  ],
+  cards: []
+};
+let visitFilter = 'all';
+
+function escHtml(s) {
+  return String(s || '').replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
 }
-function saveStop() {
+function getQueuedVisits() { try { return JSON.parse(localStorage.getItem('lens_visits_queue') || '[]'); } catch { return []; } }
+function setQueuedVisits(q) { localStorage.setItem('lens_visits_queue', JSON.stringify(q)); }
+
+async function flushVisitsQueue() {
+  const q = getQueuedVisits();
+  if (!q.length) return;
+  const remaining = [];
+  for (const item of q) {
+    try {
+      const r = await fetch('/api/visits', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(item) });
+      if (!r.ok && r.status >= 500) remaining.push(item);
+    } catch { remaining.push(item); }
+  }
+  setQueuedVisits(remaining);
+  if (q.length !== remaining.length) loadVisits();
+}
+
+async function loadVisits() {
+  const pill = document.getElementById('visitSyncPill');
+  try {
+    await flushVisitsQueue();
+    const r = await fetch('/api/visits');
+    if (!r.ok) throw new Error('status ' + r.status);
+    visitBoard = await r.json();
+    localStorage.setItem('lens_visits_cache', JSON.stringify(visitBoard));
+    if (pill) pill.textContent = 'Synced';
+  } catch {
+    try {
+      const cached = JSON.parse(localStorage.getItem('lens_visits_cache') || 'null');
+      if (cached && cached.cards) visitBoard = cached;
+    } catch {}
+    const qLen = getQueuedVisits().length;
+    if (pill) pill.textContent = qLen ? `Offline (${qLen} queued)` : 'Offline cache';
+  }
+  renderStops();
+}
+
+function setVisitFilter(col) { visitFilter = col; renderStops(); }
+
+function renderStops() {
+  const cards = visitBoard.cards || [];
+  const cols = visitBoard.columns || [];
+  document.getElementById('stopCount').textContent = cards.length;
+  const fEl = document.getElementById('visitFilters');
+  const counts = { all: cards.length };
+  cols.forEach(c => { counts[c.id] = cards.filter(x => x.column === c.id).length; });
+  fEl.innerHTML = `<button class="chip ${visitFilter === 'all' ? 'active' : ''}" onclick="setVisitFilter('all')">All (${counts.all})</button>` +
+    cols.map(c => `<button class="chip ${visitFilter === c.id ? 'active' : ''}" onclick="setVisitFilter('${c.id}')">${escHtml(c.title)} (${counts[c.id] || 0})</button>`).join('');
+  const shown = (visitFilter === 'all' ? cards : cards.filter(c => c.column === visitFilter)).slice().reverse();
+  const listEl = document.getElementById('stopsList');
+  if (!shown.length) {
+    listEl.innerHTML = '<div class="toast">No works in this column yet.</div>';
+    return;
+  }
+  listEl.innerHTML = shown.map(c => {
+    const opts = cols.map(col => `<option value="${col.id}" ${col.id === c.column ? 'selected' : ''}>${escHtml(col.title)}</option>`).join('');
+    const qLink = c.qid ? ` <a href="https://www.wikidata.org/wiki/${encodeURIComponent(c.qid)}" target="_blank" rel="noopener" style="color:var(--accent)">${escHtml(c.qid)}</a>` : '';
+    const sub = [c.creator, c.museum].filter(Boolean).map(escHtml).join(' · ');
+    return `<div class="visit-card">
+      <div class="row" style="justify-content:space-between;align-items:flex-start">
+        <div style="flex:1;min-width:160px"><strong>${escHtml(c.title)}</strong>${qLink}<div style="color:var(--muted);font-size:0.82rem;margin-top:2px">${sub || 'No museum metadata'}</div></div>
+        <button class="sm" onclick="deleteVisit('${escHtml(c.id)}')" title="Remove">x</button>
+      </div>
+      ${c.note ? `<div style="font-size:0.84rem;margin-top:6px;color:var(--fg)">${escHtml(c.note)}</div>` : ''}
+      <div class="row" style="margin-top:8px;justify-content:space-between">
+        <select class="sm" style="padding:5px 8px;font-size:0.8rem" onchange="moveVisit('${escHtml(c.id)}', this.value)">${opts}</select>
+        <button class="sm" onclick="editVisitNote('${escHtml(c.id)}')">Note</button>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+async function postVisit(payload) {
+  try {
+    const r = await fetch('/api/visits', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload) });
+    const d = await r.json();
+    if (!r.ok) { toast(d.error || 'Could not save visit.'); return false; }
+    if (d.board) {
+      visitBoard = d.board;
+      localStorage.setItem('lens_visits_cache', JSON.stringify(visitBoard));
+      renderStops();
+    }
+    return true;
+  } catch {
+    const q = getQueuedVisits();
+    q.push(payload);
+    setQueuedVisits(q);
+    toast('Offline: queued stop to sync with Goliath.');
+    return false;
+  }
+}
+
+async function saveStop() {
   if (!state.identify) return;
-  const stops = getStops();
   const top = state.identify.candidates?.[0];
-  stops.unshift({
-    time: new Date().toLocaleTimeString(),
+  const payload = {
+    column: 'seen',
     title: state.grounding?.label || top?.title || 'Unidentified',
     creator: state.grounding?.creator || top?.creator || '',
+    museum: document.getElementById('place').value || '',
     qid: state.grounding?.qid || null,
-    verdict: state.identify.verdict,
-    place: document.getElementById('place').value,
-    lat: state.lat, lon: state.lon, heading: state.heading,
-    qa: state.history
-  });
-  localStorage.setItem('lens_stops', JSON.stringify(stops.slice(0, 50)));
-  renderStops();
-  toast('Saved stop to Visits tab.');
+    note: `Captured via iPhone (${state.identify.verdict})`
+  };
+  const ok = await postVisit(payload);
+  if (ok) toast('Saved to Goliath Visit Board.');
 }
+
+async function addManualVisit() {
+  const title = document.getElementById('newVisitTitle').value.trim();
+  if (!title) return toast('Enter an artwork title.');
+  const payload = {
+    column: document.getElementById('newVisitCol').value,
+    title,
+    creator: document.getElementById('newVisitCreator').value.trim(),
+    museum: document.getElementById('newVisitMuseum').value.trim(),
+    note: ''
+  };
+  const ok = await postVisit(payload);
+  if (ok) {
+    document.getElementById('newVisitTitle').value = '';
+    document.getElementById('newVisitCreator').value = '';
+    document.getElementById('addVisitForm').style.display = 'none';
+    toast('Added to Visit Board.');
+  }
+}
+
+async function moveVisit(id, column) {
+  try {
+    const r = await fetch(`/api/visits/${encodeURIComponent(id)}`, { method:'PATCH', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ column }) });
+    const d = await r.json();
+    if (!r.ok) return toast(d.error || 'Move failed.');
+    visitBoard = d.board;
+    localStorage.setItem('lens_visits_cache', JSON.stringify(visitBoard));
+    renderStops();
+  } catch { toast('Offline: move requires Goliath connection.'); }
+}
+
+async function editVisitNote(id) {
+  const card = (visitBoard.cards || []).find(c => c.id === id);
+  const next = prompt('Note for ' + (card?.title || 'work') + ':', card?.note || '');
+  if (next === null) return;
+  try {
+    const r = await fetch(`/api/visits/${encodeURIComponent(id)}`, { method:'PATCH', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ note: next }) });
+    const d = await r.json();
+    if (!r.ok) return toast(d.error || 'Note update failed.');
+    visitBoard = d.board;
+    localStorage.setItem('lens_visits_cache', JSON.stringify(visitBoard));
+    renderStops();
+  } catch { toast('Offline: note update requires Goliath connection.'); }
+}
+
+async function deleteVisit(id) {
+  try {
+    const r = await fetch(`/api/visits/${encodeURIComponent(id)}`, { method:'DELETE' });
+    const d = await r.json();
+    if (!r.ok) return toast(d.error || 'Delete failed.');
+    visitBoard = d.board;
+    localStorage.setItem('lens_visits_cache', JSON.stringify(visitBoard));
+    renderStops();
+  } catch { toast('Offline: delete requires Goliath connection.'); }
+}
+
 function exportStops() {
-  const blob = new Blob([JSON.stringify(getStops(), null, 2)], { type:'application/json' });
-  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'museum-visit-log.json'; a.click();
+  const blob = new Blob([JSON.stringify(visitBoard, null, 2)], { type:'application/json' });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'lenscraft-visits.json'; a.click();
 }
 
 let allMuseums = [];
 let activeFp = null;
+let fpTransform = { scale: 1, tx: 0, ty: 0 };
+
+function applyFpTransform() {
+  const st = document.getElementById('fpStage');
+  const vp = document.getElementById('fpViewport');
+  if (!st || !vp) return;
+  const w = vp.clientWidth || 300, h = vp.clientHeight || 300;
+  fpTransform.scale = Math.max(1, Math.min(5, fpTransform.scale));
+  const minTx = w - w * fpTransform.scale, minTy = h - h * fpTransform.scale;
+  fpTransform.tx = Math.min(0, Math.max(minTx, fpTransform.tx));
+  fpTransform.ty = Math.min(0, Math.max(minTy, fpTransform.ty));
+  st.style.transform = `translate3d(${fpTransform.tx}px, ${fpTransform.ty}px, 0) scale(${fpTransform.scale})`;
+}
+function fpResetZoom() { fpTransform = { scale: 1, tx: 0, ty: 0 }; applyFpTransform(); }
+function fpZoomBy(factor, cx, cy) {
+  const vp = document.getElementById('fpViewport');
+  if (!vp) return;
+  const rect = vp.getBoundingClientRect();
+  const px = cx != null ? cx - rect.left : rect.width * 0.5;
+  const py = cy != null ? cy - rect.top : rect.height * 0.5;
+  const prev = fpTransform.scale;
+  const next = Math.max(1, Math.min(5, prev * factor));
+  const ratio = next / prev;
+  fpTransform.tx = px - (px - fpTransform.tx) * ratio;
+  fpTransform.ty = py - (py - fpTransform.ty) * ratio;
+  fpTransform.scale = next;
+  applyFpTransform();
+}
+
 async function openMuseumsDrawer() {
   if (!allMuseums.length) {
     const q = state.lat != null ? `?lat=${state.lat}&lon=${state.lon}` : '';
@@ -663,15 +881,14 @@ async function selectMuseum(slug) {
 function renderFloorLevel(idx) {
   const lv = activeFp?.levels?.[idx];
   if (!lv) return;
+  fpResetZoom();
   const img = document.getElementById('fpImg');
   const svg = document.getElementById('fpSvg');
   if (lv.image_url) {
     img.src = `/api/museums/${activeFp.museum_slug}/floorplan/image/${idx}`;
     img.style.display = 'block';
-    svg.style.position = 'absolute'; svg.style.inset = '0'; svg.style.height = '100%';
   } else {
     img.style.display = 'none';
-    svg.style.position = 'relative'; svg.style.height = '240px';
   }
   svg.innerHTML = '';
   lv.rooms.forEach(rm => {
@@ -684,7 +901,7 @@ function renderFloorLevel(idx) {
     poly.style.cursor = 'pointer';
     poly.onclick = () => {
       const wBtn = rm.world_qid ? ` <button class="sm primary" onclick="switchTab('3d');loadWorldPly('${rm.world_qid}','${rm.name}')">Walk 3D</button>` : '';
-      document.getElementById('fpRoomInfo').innerHTML = `<strong>${rm.name}</strong> (${rm.room_number || lv.level_id})${wBtn}`;
+      document.getElementById('fpRoomInfo').innerHTML = `<strong>${escHtml(rm.name)}</strong> (${escHtml(rm.room_number || lv.level_id)})${wBtn}`;
     };
     svg.appendChild(poly);
     const txt = document.createElementNS('http://www.w3.org/2000/svg', 'text');
@@ -693,64 +910,341 @@ function renderFloorLevel(idx) {
     txt.setAttribute('text-anchor', 'middle');
     txt.setAttribute('fill', '#e2e8f0');
     txt.setAttribute('font-size', '3.4');
+    txt.style.pointerEvents = 'none';
     txt.textContent = rm.room_number || rm.name.slice(0, 12);
     svg.appendChild(txt);
   });
 }
 
-let pts3d = [];
+// Pinch-zoom and drag-pan for floorplan viewport
+(() => {
+  const vp = document.getElementById('fpViewport');
+  const ptrs = new Map();
+  let lastDist = 0, lastMid = null, lastTap = 0;
+  vp.addEventListener('pointerdown', e => {
+    ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (ptrs.size === 1) {
+      const now = Date.now();
+      if (now - lastTap < 300) {
+        if (fpTransform.scale > 1.2) fpResetZoom();
+        else fpZoomBy(2.2, e.clientX, e.clientY);
+      }
+      lastTap = now;
+    } else if (ptrs.size === 2) {
+      const [a, b] = [...ptrs.values()];
+      lastDist = Math.hypot(b.x - a.x, b.y - a.y);
+      lastMid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    }
+  });
+  vp.addEventListener('pointermove', e => {
+    if (!ptrs.has(e.pointerId)) return;
+    const prev = ptrs.get(e.pointerId);
+    ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (ptrs.size === 1 && fpTransform.scale > 1.01) {
+      fpTransform.tx += e.clientX - prev.x;
+      fpTransform.ty += e.clientY - prev.y;
+      applyFpTransform();
+    } else if (ptrs.size === 2) {
+      const [a, b] = [...ptrs.values()];
+      const dist = Math.hypot(b.x - a.x, b.y - a.y);
+      const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+      if (lastDist > 0) fpZoomBy(dist / lastDist, mid.x, mid.y);
+      if (lastMid) { fpTransform.tx += mid.x - lastMid.x; fpTransform.ty += mid.y - lastMid.y; applyFpTransform(); }
+      lastDist = dist; lastMid = mid;
+    }
+  });
+  const endPtr = e => { ptrs.delete(e.pointerId); if (ptrs.size < 2) { lastDist = 0; lastMid = null; } };
+  vp.addEventListener('pointerup', endPtr);
+  vp.addEventListener('pointercancel', endPtr);
+  vp.addEventListener('wheel', e => { e.preventDefault(); fpZoomBy(e.deltaY < 0 ? 1.15 : 0.87, e.clientX, e.clientY); }, { passive: false });
+})();
+
+// P3: WebGL2 GPU Splat/Point-Cloud Renderer (supports ASCII PLY, Binary PLY, and Niantic SPZ)
+let splatPos = new Float32Array(0);
+let splatCol = new Float32Array(0);
+let splatCount = 0;
 let cam = { yaw:0, pitch:0, x:0, y:0, z:1.15 };
-function camReset() { cam = { yaw:0, pitch:0, x:0, y:0, z:1.15 }; draw3d(); }
-function camLookBehind() { cam.yaw = Math.PI; cam.z = -1.15; draw3d(); }
+let glCtx = null, glProg = null, glPosBuf = null, glColBuf = null, glUni = {};
+let rafPending = false;
+
+function initWebGL2() {
+  if (glCtx) return true;
+  const c = document.getElementById('gl3d');
+  const gl = c.getContext('webgl2', { antialias: true, alpha: false, powerPreference: 'high-performance' });
+  if (!gl) return false;
+  const vsSrc = `#version 300 es
+    precision highp float;
+    in vec3 aPos;
+    in vec4 aCol;
+    uniform vec3 uCamPos;
+    uniform float uCy, uSy, uCp, uSp, uFov, uAspect, uDpr;
+    out vec4 vCol;
+    void main() {
+      vec3 r = aPos - uCamPos;
+      float x1 = r.x * uCy - r.z * uSy;
+      float z1 = r.x * uSy + r.z * uCy;
+      float y2 = r.y * uCp - z1 * uSp;
+      float z2 = r.y * uSp + z1 * uCp;
+      float depth = -z2;
+      if (depth < 0.05) {
+        gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+        gl_PointSize = 0.0;
+        vCol = vec4(0.0);
+        return;
+      }
+      float ndcX = (x1 / depth) * uFov / uAspect;
+      float ndcY = (y2 / depth) * uFov;
+      float ndcZ = (depth - 0.05) / 50.0 * 2.0 - 1.0;
+      gl_Position = vec4(ndcX, ndcY, clamp(ndcZ, -0.999, 0.999), 1.0);
+      gl_PointSize = clamp((5.5 * uDpr) / depth, 2.0, 18.0);
+      vCol = aCol;
+    }`;
+  const fsSrc = `#version 300 es
+    precision mediump float;
+    in vec4 vCol;
+    out vec4 outCol;
+    void main() {
+      vec2 d = gl_PointCoord - vec2(0.5);
+      float r2 = dot(d, d) * 4.0;
+      if (r2 > 1.0) discard;
+      float g = exp(-r2 * 2.4) * vCol.a;
+      if (g < 0.08) discard;
+      outCol = vec4(vCol.rgb, g);
+    }`;
+  const compile = (type, src) => {
+    const s = gl.createShader(type);
+    gl.shaderSource(s, src);
+    gl.compileShader(s);
+    return gl.getShaderParameter(s, gl.COMPILE_STATUS) ? s : null;
+  };
+  const vs = compile(gl.VERTEX_SHADER, vsSrc), fs = compile(gl.FRAGMENT_SHADER, fsSrc);
+  if (!vs || !fs) return false;
+  const prog = gl.createProgram();
+  gl.attachShader(prog, vs); gl.attachShader(prog, fs); gl.linkProgram(prog);
+  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) return false;
+  glCtx = gl; glProg = prog;
+  glPosBuf = gl.createBuffer();
+  glColBuf = gl.createBuffer();
+  ['uCamPos','uCy','uSy','uCp','uSp','uFov','uAspect','uDpr'].forEach(u => { glUni[u] = gl.getUniformLocation(prog, u); });
+  return true;
+}
+
+function uploadSplatsToGpu() {
+  if (!initWebGL2()) return;
+  const gl = glCtx;
+  gl.bindBuffer(gl.ARRAY_BUFFER, glPosBuf);
+  gl.bufferData(gl.ARRAY_BUFFER, splatPos, gl.STATIC_DRAW);
+  gl.bindBuffer(gl.ARRAY_BUFFER, glColBuf);
+  gl.bufferData(gl.ARRAY_BUFFER, splatCol, gl.STATIC_DRAW);
+}
+
+function camReset() { cam = { yaw:0, pitch:0, x:0, y:0, z:1.15 }; scheduleDraw3d(); }
+function camLookBehind() { cam.yaw = Math.PI; cam.z = -1.15; scheduleDraw3d(); }
 function camMove(dx, dy, dz) {
   cam.x += dx * Math.cos(cam.yaw) - dz * Math.sin(cam.yaw);
   cam.z -= dx * Math.sin(cam.yaw) + dz * Math.cos(cam.yaw);
   cam.y += dy;
-  draw3d();
+  scheduleDraw3d();
 }
+function scheduleDraw3d() {
+  if (rafPending) return;
+  rafPending = true;
+  requestAnimationFrame(() => { rafPending = false; draw3d(); });
+}
+
 function draw3d() {
   const c = document.getElementById('gl3d');
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const cw = Math.max(300, Math.floor((c.clientWidth || 300) * dpr));
+  const ch = Math.max(200, Math.floor((c.clientHeight || 300) * dpr));
+  if (c.width !== cw || c.height !== ch) { c.width = cw; c.height = ch; }
+  if (initWebGL2()) {
+    const gl = glCtx;
+    gl.viewport(0, 0, cw, ch);
+    gl.clearColor(0.027, 0.035, 0.051, 1.0);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    if (!splatCount) return;
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthFunc(gl.LEQUAL);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    gl.useProgram(glProg);
+    const aPos = gl.getAttribLocation(glProg, 'aPos');
+    gl.bindBuffer(gl.ARRAY_BUFFER, glPosBuf);
+    gl.enableVertexAttribArray(aPos);
+    gl.vertexAttribPointer(aPos, 3, gl.FLOAT, false, 0, 0);
+    const aCol = gl.getAttribLocation(glProg, 'aCol');
+    gl.bindBuffer(gl.ARRAY_BUFFER, glColBuf);
+    gl.enableVertexAttribArray(aCol);
+    gl.vertexAttribPointer(aCol, 4, gl.FLOAT, false, 0, 0);
+    gl.uniform3f(glUni.uCamPos, cam.x, cam.y, cam.z);
+    gl.uniform1f(glUni.uCy, Math.cos(cam.yaw));
+    gl.uniform1f(glUni.uSy, Math.sin(cam.yaw));
+    gl.uniform1f(glUni.uCp, Math.cos(cam.pitch));
+    gl.uniform1f(glUni.uSp, Math.sin(cam.pitch));
+    gl.uniform1f(glUni.uFov, 1.45);
+    gl.uniform1f(glUni.uAspect, cw / ch);
+    gl.uniform1f(glUni.uDpr, dpr);
+    gl.drawArrays(gl.POINTS, 0, splatCount);
+    return;
+  }
+  // Fallback 2D canvas if WebGL2 is unavailable
   const ctx = c.getContext('2d');
-  const w = c.width, h = c.height;
-  ctx.fillStyle = '#07090d'; ctx.fillRect(0, 0, w, h);
-  if (!pts3d.length) return;
-  const cy = Math.cos(cam.yaw), sy = Math.sin(cam.yaw);
-  const cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
-  const fov = w * 0.95;
-  const proj = [];
-  for (let i = 0; i < pts3d.length; i++) {
-    const p = pts3d[i];
-    const rx = p.x - cam.x, ry = p.y - cam.y, rz = p.z - cam.z;
+  if (!ctx) return;
+  ctx.fillStyle = '#07090d'; ctx.fillRect(0, 0, cw, ch);
+  if (!splatCount) return;
+  const cy = Math.cos(cam.yaw), sy = Math.sin(cam.yaw), cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch), fov = cw * 0.8;
+  for (let i = 0; i < splatCount; i++) {
+    const rx = splatPos[i*3] - cam.x, ry = splatPos[i*3+1] - cam.y, rz = splatPos[i*3+2] - cam.z;
     const x1 = rx * cy - rz * sy, z1 = rx * sy + rz * cy;
     const y2 = ry * cp - z1 * sp, z2 = ry * sp + z1 * cp;
     if (z2 >= -0.05) continue;
     const depth = -z2;
-    const sx = w * 0.5 + (x1 / depth) * fov, sy2 = h * 0.5 - (y2 / depth) * fov;
-    if (sx < -10 || sx > w + 10 || sy2 < -10 || sy2 > h + 10) continue;
-    proj.push({ sx, sy: sy2, depth, col: p.col, sz: Math.max(1.5, Math.min(7, 4.0 / depth)) });
-  }
-  proj.sort((a, b) => b.depth - a.depth);
-  for (let i = 0; i < proj.length; i++) {
-    const q = proj[i]; ctx.fillStyle = q.col; ctx.fillRect(q.sx, q.sy, q.sz, q.sz);
+    const sx = cw * 0.5 + (x1 / depth) * fov, sy2 = ch * 0.5 - (y2 / depth) * fov;
+    if (sx < -6 || sx > cw + 6 || sy2 < -6 || sy2 > ch + 6) continue;
+    const r = (splatCol[i*4]*255)|0, g = (splatCol[i*4+1]*255)|0, b = (splatCol[i*4+2]*255)|0;
+    ctx.fillStyle = `rgb(${r},${g},${b})`;
+    const sz = Math.max(1.5, Math.min(7, 4.0 / depth));
+    ctx.fillRect(sx, sy2, sz, sz);
   }
 }
+
+async function gunzipBytes(buf) {
+  if (typeof DecompressionStream === 'undefined') throw new Error('Browser lacks gzip DecompressionStream');
+  const ds = new DecompressionStream('gzip');
+  const stream = new Response(buf).body.pipeThrough(ds);
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+
+async function parseSpz(buf) {
+  const bytes = await gunzipBytes(buf);
+  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (bytes.length < 16 || dv.getUint32(0, true) !== 0x5053474e) throw new Error('Invalid SPZ magic');
+  const version = dv.getUint32(4, true);
+  const numPoints = dv.getUint32(8, true);
+  const fractionalBits = bytes[13] || 12;
+  const scale = 1.0 / (1 << fractionalBits);
+  const pos = new Float32Array(numPoints * 3);
+  const col = new Float32Array(numPoints * 4);
+  let off = 16;
+  if (version === 1) {
+    // v1: float16 positions (6 bytes/pt)
+    for (let i = 0; i < numPoints * 3; i++) {
+      const h = dv.getUint16(off, true); off += 2;
+      const s = (h & 0x8000) ? -1 : 1, e = (h >> 10) & 0x1f, f = h & 0x3ff;
+      pos[i] = e === 0 ? s * Math.pow(2, -14) * (f / 1024) : s * Math.pow(2, e - 15) * (1 + f / 1024);
+    }
+  } else {
+    // v2/v3: 24-bit signed fixed-point positions (9 bytes/pt)
+    for (let i = 0; i < numPoints * 3; i++) {
+      let v = bytes[off] | (bytes[off + 1] << 8) | (bytes[off + 2] << 16);
+      if (v & 0x800000) v |= 0xff000000;
+      pos[i] = v * scale;
+      off += 3;
+    }
+  }
+  const alphaOff = off;
+  const colOff = alphaOff + numPoints;
+  for (let i = 0; i < numPoints; i++) {
+    const a = bytes[alphaOff + i] / 255.0;
+    const r = bytes[colOff + i * 3] / 255.0;
+    const g = bytes[colOff + i * 3 + 1] / 255.0;
+    const b = bytes[colOff + i * 3 + 2] / 255.0;
+    col[i * 4] = r; col[i * 4 + 1] = g; col[i * 4 + 2] = b; col[i * 4 + 3] = Math.max(0.25, a);
+  }
+  return { pos, col, count: numPoints, label: `SPZ v${version}` };
+}
+
+function parsePly(buf) {
+  const bytes = new Uint8Array(buf);
+  const headStr = new TextDecoder('latin1').decode(bytes.subarray(0, Math.min(bytes.length, 8192)));
+  const endMarker = headStr.indexOf('end_header');
+  if (endMarker < 0) throw new Error('Malformed PLY header');
+  const nlAfter = headStr.indexOf('\n', endMarker);
+  const dataOffset = nlAfter >= 0 ? nlAfter + 1 : endMarker + 10;
+  const headerLines = headStr.slice(0, endMarker).split(/\r?\n/);
+  const isBinary = headerLines.some(l => l.includes('binary_little_endian'));
+  let count = 0;
+  const props = [];
+  let inVertex = false;
+  for (const line of headerLines) {
+    const t = line.trim();
+    if (t.startsWith('element vertex ')) { count = parseInt(t.split(/\s+/)[2], 10) || 0; inVertex = true; }
+    else if (t.startsWith('element ')) { inVertex = false; }
+    else if (inVertex && t.startsWith('property ')) {
+      const p = t.split(/\s+/);
+      if (p.length >= 3) props.push({ type: p[1], name: p[2] });
+    }
+  }
+  if (!isBinary) {
+    const txt = new TextDecoder('utf-8').decode(bytes.subarray(dataOffset));
+    const lines = txt.split('\n');
+    const posArr = [], colArr = [];
+    for (let i = 0; i < lines.length; i++) {
+      const p = lines[i].trim().split(/\s+/);
+      if (p.length < 6) continue;
+      posArr.push(parseFloat(p[0]), parseFloat(p[1]), parseFloat(p[2]));
+      colArr.push(parseFloat(p[3]) / 255, parseFloat(p[4]) / 255, parseFloat(p[5]) / 255, 1.0);
+    }
+    return { pos: new Float32Array(posArr), col: new Float32Array(colArr), count: posArr.length / 3, label: 'PLY ASCII' };
+  }
+  const typeSize = t => ({ char:1, uchar:1, int8:1, uint8:1, short:2, ushort:2, int16:2, uint16:2, int:4, uint:4, int32:4, uint32:4, float:4, float32:4, double:8, float64:8 }[t] || 4);
+  let stride = 0;
+  const offsets = {};
+  for (const pr of props) { offsets[pr.name] = { off: stride, type: pr.type }; stride += typeSize(pr.type); }
+  const dv = new DataView(buf, dataOffset);
+  const pos = new Float32Array(count * 3);
+  const col = new Float32Array(count * 4);
+  const readVal = (base, info) => {
+    if (!info) return 0;
+    const o = base + info.off;
+    if (info.type === 'uchar' || info.type === 'uint8') return dv.getUint8(o);
+    if (info.type === 'double' || info.type === 'float64') return dv.getFloat64(o, true);
+    return dv.getFloat32(o, true);
+  };
+  const hasRgb = Boolean(offsets.red && offsets.green && offsets.blue);
+  const hasDc = Boolean(offsets.f_dc_0 && offsets.f_dc_1 && offsets.f_dc_2);
+  const SH_C0 = 0.28209479177387814;
+  for (let i = 0; i < count; i++) {
+    const base = i * stride;
+    pos[i*3] = readVal(base, offsets.x);
+    pos[i*3+1] = readVal(base, offsets.y);
+    pos[i*3+2] = readVal(base, offsets.z);
+    if (hasRgb) {
+      col[i*4] = readVal(base, offsets.red) / 255;
+      col[i*4+1] = readVal(base, offsets.green) / 255;
+      col[i*4+2] = readVal(base, offsets.blue) / 255;
+    } else if (hasDc) {
+      col[i*4] = Math.max(0, Math.min(1, 0.5 + SH_C0 * readVal(base, offsets.f_dc_0)));
+      col[i*4+1] = Math.max(0, Math.min(1, 0.5 + SH_C0 * readVal(base, offsets.f_dc_1)));
+      col[i*4+2] = Math.max(0, Math.min(1, 0.5 + SH_C0 * readVal(base, offsets.f_dc_2)));
+    } else {
+      col[i*4] = 0.83; col[i*4+1] = 0.66; col[i*4+2] = 0.33;
+    }
+    col[i*4+3] = 1.0;
+  }
+  return { pos, col, count, label: 'PLY Binary' };
+}
+
 async function loadWorldPly(qid, title) {
   document.getElementById('worldTitle').textContent = `3D: ${title}`;
   toast(`Loading 3D world (${qid})...`);
   const r = await fetch(`/api/worlds/${qid}/splat`);
   if (!r.ok) return toast('Failed to load 3D splat.');
-  const txt = await r.text();
-  const lines = txt.split('\n');
-  let headerEnd = lines.findIndex(l => l.trim() === 'end_header');
-  pts3d = [];
-  if (headerEnd >= 0) {
-    for (let i = headerEnd + 1; i < lines.length; i++) {
-      const parts = lines[i].trim().split(/\s+/);
-      if (parts.length < 6) continue;
-      pts3d.push({ x: parseFloat(parts[0]), y: parseFloat(parts[1]), z: parseFloat(parts[2]), col: `rgb(${parts[3]},${parts[4]},${parts[5]})` });
-    }
+  const fmt = (r.headers.get('x-world-format') || '').toLowerCase();
+  const buf = await r.arrayBuffer();
+  const u8 = new Uint8Array(buf);
+  const isGzip = u8.length >= 2 && u8[0] === 0x1f && u8[1] === 0x8b;
+  try {
+    const parsed = (fmt === 'spz' || isGzip) ? await parseSpz(buf) : parsePly(buf);
+    splatPos = parsed.pos; splatCol = parsed.col; splatCount = parsed.count;
+    uploadSplatsToGpu();
+    document.getElementById('worldStats').textContent = `${glCtx ? 'WebGL2' : '2D'} · ${splatCount.toLocaleString()} pts (${parsed.label})`;
+    camReset();
+    toast(`Loaded ${splatCount.toLocaleString()} splats (${parsed.label}).`);
+  } catch (e) {
+    toast('3D parse error: ' + (e.message || e));
   }
-  camReset();
 }
 function openCurrentWorld() { if (state.world) { switchTab('3d'); loadWorldPly(state.world.qid, state.world.title); } }
 async function openWorldsDrawer() {
@@ -770,18 +1264,39 @@ async function openWorldsDrawer() {
 }
 (() => {
   const c = document.getElementById('gl3d');
-  let dragging = false, lx = 0, ly = 0;
-  c.addEventListener('pointerdown', e => { dragging = true; lx = e.clientX; ly = e.clientY; });
-  window.addEventListener('pointerup', () => { dragging = false; });
-  c.addEventListener('pointermove', e => {
-    if (!dragging) return;
-    cam.yaw += (e.clientX - lx) * 0.008;
-    cam.pitch = Math.max(-1.2, Math.min(1.2, cam.pitch + (e.clientY - ly) * 0.008));
-    lx = e.clientX; ly = e.clientY;
-    draw3d();
+  const ptrs = new Map();
+  let lastDist = 0, lastTap = 0;
+  c.addEventListener('pointerdown', e => {
+    ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (ptrs.size === 1) {
+      const now = Date.now();
+      if (now - lastTap < 300) camReset();
+      lastTap = now;
+    } else if (ptrs.size === 2) {
+      const [a, b] = [...ptrs.values()];
+      lastDist = Math.hypot(b.x - a.x, b.y - a.y);
+    }
   });
+  c.addEventListener('pointermove', e => {
+    if (!ptrs.has(e.pointerId)) return;
+    const prev = ptrs.get(e.pointerId);
+    ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (ptrs.size === 1) {
+      cam.yaw += (e.clientX - prev.x) * 0.008;
+      cam.pitch = Math.max(-1.2, Math.min(1.2, cam.pitch + (e.clientY - prev.y) * 0.008));
+      scheduleDraw3d();
+    } else if (ptrs.size === 2) {
+      const [a, b] = [...ptrs.values()];
+      const dist = Math.hypot(b.x - a.x, b.y - a.y);
+      if (lastDist > 0) camMove(0, 0, (dist - lastDist) * 0.004);
+      lastDist = dist;
+    }
+  });
+  const endPtr = e => { ptrs.delete(e.pointerId); if (ptrs.size < 2) lastDist = 0; };
+  c.addEventListener('pointerup', endPtr);
+  c.addEventListener('pointercancel', endPtr);
 })();
-renderStops();
+loadVisits();
 </script>
 </body>
 </html>

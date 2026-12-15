@@ -1,5 +1,14 @@
 # Changelog - lenscraft
 
+## Unreleased - Visit Board sync, WebGL2 3D viewer, pinch-zoom floorplans (2026-12-15)
+- `lenscraft-mcp` (`server_visits.rs`): added `GET/POST /api/visits` and `PATCH/DELETE /api/visits/{id}` backed directly by `lenscraft_core::board::VisitBoard` (`visits.json`), so iPhone PWA, desktop `lenscraft-app`, CLI, and MCP tools share one atomic visit board.
+- `lenscraft-mcp` (`server.rs`): `GET /api/worlds/{qid}/splat` now returns `X-World-Format` header (`ply`/`spz`); service worker cache bumped to `lenscraft-pwa-v3`.
+- Mobile PWA (`mobile_ui.html`):
+  - **Visits tab**: synced 4-column Visit Board (`Want to see` / `Seen` / `Favourites` / `Look up later`) with filter chips, column moves, inline notes, manual add form, delete, and offline queue + cache fallback when Goliath is unreachable.
+  - **3D Walk-In viewer**: upgraded from CPU 2D canvas to GPU **WebGL2** soft-splat renderer (with 2D fallback), supporting ASCII `.ply`, binary little-endian `.ply` (RGB and 3DGS `f_dc_0/1/2`), and native gzip-decompressed Niantic `.spz` v1/v2/v3, plus 1-finger orbit, 2-finger pinch dolly, and double-tap reset.
+  - **Floorplans**: added multi-touch pinch-to-zoom (`1x`-`5x`), drag-pan, double-tap zoom toggle, and `+`/`-`/`1x` controls.
+- `lenscraft-core` (`vision.rs`): `OllamaHttp` now bypasses `HTTP_PROXY` for loopback Ollama URLs (`127.0.0.1`, `localhost`, `[::1]`).
+
 ## Unreleased - iPhone Safari PWA + Goliath backend (2026-12-08)
 - `lenscraft-mcp`: upgraded service worker (`lenscraft-pwa-v2`) to network-first with cache fallback for `/` and navigation requests, cleaning old caches on activate so iOS Safari does not pin stale PWA HTML.
 - `lenscraft-mcp`: added `POST /api/warm` (1-token `keep_alive: "15m"` ping to Ollama so `gemma4:12b` preloads into VRAM on PWA open) and `POST /api/explain` for progressive two-step identify-then-explain flow.

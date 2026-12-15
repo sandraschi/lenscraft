@@ -1,6 +1,6 @@
 //! L4/L5 lens-server: HTTP + mobile web UI behind `tailscale serve` for iPhone and GPD.
 use axum::extract::{DefaultBodyLimit, Path as AxumPath, Query};
-use axum::http::{header, StatusCode};
+use axum::http::{header, HeaderName, HeaderValue, StatusCode};
 use axum::response::{Html, IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -24,7 +24,7 @@ const ICON_SVG: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 
   <circle cx="96" cy="96" r="24" fill="#d4a853"/>
   <path d="M96 22v18M96 152v18M22 96h18M152 96h18" stroke="#d4a853" stroke-width="8" stroke-linecap="round"/>
 </svg>"##;
-const SW_JS: &str = r#"const CACHE = 'lenscraft-pwa-v2';
+const SW_JS: &str = r#"const CACHE = 'lenscraft-pwa-v3';
 const SHELL = ['/', '/manifest.webmanifest', '/icon.svg'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -582,7 +582,21 @@ async fn api_world_splat(AxumPath(qid): AxumPath<String>) -> Response {
         )));
     };
     match std::fs::read(&w.splat_path) {
-        Ok(bytes) => ([(header::CONTENT_TYPE, "application/octet-stream")], bytes).into_response(),
+        Ok(bytes) => {
+            let fmt_val = HeaderValue::from_str(&w.format)
+                .unwrap_or_else(|_| HeaderValue::from_static("ply"));
+            (
+                [
+                    (
+                        header::CONTENT_TYPE,
+                        HeaderValue::from_static("application/octet-stream"),
+                    ),
+                    (HeaderName::from_static("x-world-format"), fmt_val),
+                ],
+                bytes,
+            )
+                .into_response()
+        }
         Err(e) => err_resp(&LensError::Io(format!("read splat failed: {e}"))),
     }
 }
@@ -680,6 +694,7 @@ pub fn build_router() -> Router {
         .route("/api/worlds", get(api_worlds_list))
         .route("/api/worlds/{qid}", get(api_world_get))
         .route("/api/worlds/{qid}/splat", get(api_world_splat))
+        .merge(crate::server_visits::routes())
         .layer(DefaultBodyLimit::max(20 * 1024 * 1024))
 }
 

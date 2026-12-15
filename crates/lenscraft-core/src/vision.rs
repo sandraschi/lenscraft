@@ -48,11 +48,17 @@ impl OllamaHttp {
                 "ollama url must start with http:// or https://, got '{base}'"
             )));
         }
+        let is_loopback = base.starts_with("http://127.0.0.1")
+            || base.starts_with("http://localhost")
+            || base.starts_with("http://[::1]");
         let client = |timeout: Duration| {
-            reqwest::blocking::Client::builder()
+            let mut b = reqwest::blocking::Client::builder()
                 .connect_timeout(QUICK_TIMEOUT)
-                .timeout(timeout)
-                .build()
+                .timeout(timeout);
+            if is_loopback {
+                b = b.no_proxy();
+            }
+            b.build()
                 .map_err(|e| LensError::Offline(format!("http client: {e}")))
         };
         Ok(Self {
