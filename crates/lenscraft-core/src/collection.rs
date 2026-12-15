@@ -178,25 +178,17 @@ pub fn match_collection(
     Ok(matches)
 }
 
-/// Build a collection pack from Wikidata SPARQL for a museum QID (default KHM `Q95569`).
-pub fn build_wikidata_pack(
+fn query_wikidata_items(
     t: &dyn KnowledgeTransport,
-    museum_name: &str,
-    museum_qid: &str,
-    limit: usize,
-) -> Result<CollectionPack, LensError> {
-    let qid = museum_qid.trim();
-    if !qid.starts_with('Q') || qid.len() < 2 {
-        return Err(LensError::InvalidInput(format!(
-            "invalid Wikidata QID: {qid}"
-        )));
-    }
-    let lim = limit.clamp(1, 1000);
+    prop: &str,
+    qid: &str,
+    lim: usize,
+) -> Result<Vec<CollectionItem>, LensError> {
     // Order by Wikidata sitelinks count so iconic works (e.g. Peasant Wedding, Tower of Babel)
     // are always included first in large museums like KHM and the Louvre.
     let sparql = format!(
         "SELECT ?item ?itemLabel ?creatorLabel ?inception ?image ?sitelinks WHERE {{\
-  ?item wdt:P195 wd:{qid} .\
+  ?item wdt:{prop} wd:{qid} .\
   ?item wdt:P18 ?image .\
   OPTIONAL {{ ?item wdt:P170 ?creator . }}\
   OPTIONAL {{ ?item wdt:P571 ?inception . }}\
@@ -267,6 +259,45 @@ pub fn build_wikidata_pack(
             keywords,
             signature: [0.0f32; 24],
         });
+    }
+    Ok(items)
+}
+
+/// Build a collection pack from Wikidata SPARQL for a museum QID (default KHM `Q95569`).
+///
+/// Queries `wdt:P195` (collection) first; when a museum tags works by department or building
+/// location instead (e.g. Louvre `Q19675`), merges `wdt:P276` (location) and deduplicates by QID.
+pub fn build_wikidata_pack(
+    t: &dyn KnowledgeTransport,
+    museum_name: &str,
+    museum_qid: &str,
+    limit: usize,
+) -> Result<CollectionPack, LensError> {
+    let qid = museum_qid.trim();
+    if !qid.starts_with('Q') || qid.len() < 2 {
+        return Err(LensError::InvalidInput(format!(
+            "invalid Wikidata QID: {qid}"
+        )));
+    }
+    let lim = limit.clamp(1, 1000);
+    let mut seen = std::collections::HashSet::new();
+    let mut items = Vec::new();
+    for item in query_wikidata_items(t, "P195", qid, lim)? {
+        if seen.insert(item.qid.clone()) {
+            items.push(item);
+        }
+    }
+    if items.len() < lim.min(50) {
+        if let Ok(extra) = query_wikidata_items(t, "P276", qid, lim) {
+            for item in extra {
+                if items.len() >= lim {
+                    break;
+                }
+                if seen.insert(item.qid.clone()) {
+                    items.push(item);
+                }
+            }
+        }
     }
     Ok(CollectionPack {
         museum: museum_name.to_string(),
@@ -436,6 +467,48 @@ mod tests {
         assert_eq!(pack.items.len(), 1);
         assert_eq!(pack.items[0].qid, "Q15293656");
         assert_eq!(pack.items[0].date, "1563-01-01");
+        Ok(())
+    }
+
+    struct SplitSparql;
+    impl KnowledgeTransport for SplitSparql {
+        fn get_json(&self, url: &str) -> Result<Value, LensError> {
+            if url.contains("P195") {
+                Ok(serde_json::json!({
+                    "results": { "bindings": [{
+                        "item": { "value": "http://www.wikidata.org/entity/Q12418" },
+                        "itemLabel": { "value": "Mona Lisa" },
+                        "creatorLabel": { "value": "Leonardo da Vinci" },
+                        "image": { "value": "https://example.org/mona.jpg" }
+                    }]}
+                }))
+            } else {
+                Ok(serde_json::json!({
+                    "results": { "bindings": [
+                        {
+                            "item": { "value": "http://www.wikidata.org/entity/Q12418" },
+                            "itemLabel": { "value": "Mona Lisa" },
+                            "creatorLabel": { "value": "Leonardo da Vinci" },
+                            "image": { "value": "https://example.org/mona.jpg" }
+                        },
+                        {
+                            "item": { "value": "http://www.wikidata.org/entity/Q151047" },
+                            "itemLabel": { "value": "Venus de Milo" },
+                            "creatorLabel": { "value": "Alexandros of Antioch" },
+                            "image": { "value": "https://example.org/venus.jpg" }
+                        }
+                    ]}
+                }))
+            }
+        }
+    }
+
+    #[test]
+    fn build_wikidata_pack_falls_back_to_p276_and_dedups() -> Result<(), LensError> {
+        let pack = build_wikidata_pack(&SplitSparql, "Louvre", "Q19675", 10)?;
+        assert_eq!(pack.items.len(), 2);
+        assert_eq!(pack.items[0].qid, "Q12418");
+        assert_eq!(pack.items[1].qid, "Q151047");
         Ok(())
     }
 }
