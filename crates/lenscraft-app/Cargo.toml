@@ -23,7 +23,7 @@ serde.workspace = true
 serde_json.workspace = true
 # Shared craft egui kit: kanban board and skin engine. Pinned craft-biz tag, so a fresh
 # clone builds without a sibling checkout. No gantt feature.
-craft-biz-ui = { git = "https://github.com/sandraschi/craft-biz", tag = "v0.3.4", default-features = false }
+craft-biz-ui = { git = "https://github.com/sandraschi/craft-biz", tag = "v0.3.5", default-features = false }
 
 [dev-dependencies]
 egui_kittest = "0.37"
