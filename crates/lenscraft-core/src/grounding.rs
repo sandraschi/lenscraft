@@ -128,6 +128,32 @@ pub struct HttpKnowledgeClient {
     client: reqwest::blocking::Client,
 }
 
+/// Load extra root CA certificates from `SSL_CERT_FILE` / `REQUESTS_CA_BUNDLE` when set.
+pub(crate) fn apply_env_ca(
+    mut b: reqwest::blocking::ClientBuilder,
+) -> reqwest::blocking::ClientBuilder {
+    let ca_path = std::env::var("SSL_CERT_FILE")
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| {
+            std::env::var("REQUESTS_CA_BUNDLE")
+                .ok()
+                .filter(|s| !s.trim().is_empty())
+        });
+    if let Some(p) = ca_path {
+        if let Ok(pem) = std::fs::read(&p) {
+            if let Ok(certs) = reqwest::Certificate::from_pem_bundle(&pem) {
+                for cert in certs {
+                    b = b.add_root_certificate(cert);
+                }
+            } else if let Ok(cert) = reqwest::Certificate::from_pem(&pem) {
+                b = b.add_root_certificate(cert);
+            }
+        }
+    }
+    b
+}
+
 impl HttpKnowledgeClient {
     pub fn new() -> Result<Self, LensError> {
         Self::with_timeout(TIMEOUT)
@@ -135,14 +161,16 @@ impl HttpKnowledgeClient {
 
     /// For slow calls such as the collection-pack SPARQL query (`PACK_TIMEOUT`).
     pub fn with_timeout(timeout: Duration) -> Result<Self, LensError> {
-        let client = reqwest::blocking::Client::builder()
-            .connect_timeout(TIMEOUT)
-            .timeout(timeout)
-            .user_agent(
-                "lenscraft/0.1 (local museum lens; https://github.com/sandraschi/lenscraft)",
-            )
-            .build()
-            .map_err(|e| LensError::Offline(format!("knowledge client: {e}")))?;
+        let client = apply_env_ca(
+            reqwest::blocking::Client::builder()
+                .connect_timeout(TIMEOUT)
+                .timeout(timeout)
+                .user_agent(
+                    "lenscraft/0.1 (local museum lens; https://github.com/sandraschi/lenscraft)",
+                ),
+        )
+        .build()
+        .map_err(|e| LensError::Offline(format!("knowledge client: {e}")))?;
         Ok(Self { client })
     }
 }

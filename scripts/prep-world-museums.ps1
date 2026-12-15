@@ -1,7 +1,8 @@
 # Overnight prep for all 18 flagship world museums in WORLD_MUSEUMS.
 # Pass -WithSignatures to hydrate 24-dim color signatures from Commons thumbnails.
 param(
-    [switch]$WithSignatures
+    [switch]$WithSignatures,
+    [switch]$Force
 )
 $ErrorActionPreference = 'Stop'
 
@@ -38,11 +39,29 @@ $WorldMuseums = @(
     @{ Slug = "kunsthaus-zurich"; Name = "Kunsthaus Zurich"; Qid = "Q685038"; Limit = 200 }
 )
 
+$okCount = 0
+$skipCount = 0
+$failList = @()
 foreach ($m in $WorldMuseums) {
     $out = Join-Path $PacksDir "$($m.Slug).json"
+    if (-not $Force -and (Test-Path $out) -and (Get-Item $out).Length -gt 1024) {
+        Write-Host "Skipping $($m.Name) (pack already exists: $out)"
+        $skipCount++
+        continue
+    }
     Write-Host "Building $($m.Name) ($($m.Qid), limit $($m.Limit)) -> $out"
     $cliArgs = @("pack-build", "--museum", $m.Name, "--qid", $m.Qid, "--limit", "$($m.Limit)", "--out", $out)
     if ($WithSignatures) { $cliArgs += "--with-signatures" }
     & $Exe @cliArgs
-    Start-Sleep -Seconds 1
+    if ($LASTEXITCODE -eq 0) {
+        $okCount++
+    } else {
+        Write-Warning "Failed to build $($m.Slug) (exit $LASTEXITCODE)"
+        $failList += $m.Slug
+    }
+    Start-Sleep -Seconds 2
+}
+Write-Host "Pack build complete: built=$okCount skipped=$skipCount failed=$($failList.Count)"
+if ($failList.Count -gt 0) {
+    Write-Warning "Failed slugs: $($failList -join ', ')"
 }
