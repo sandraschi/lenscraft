@@ -12,6 +12,7 @@ pub struct MuseumEntry {
     pub lat: f64,
     pub lon: f64,
     pub pack_limit: usize,
+    pub official_map_url: &'static str,
     pub highlights: &'static [&'static str],
 }
 
@@ -26,6 +27,7 @@ pub const WORLD_MUSEUMS: &[MuseumEntry] = &[
         lat: 48.2038,
         lon: 16.3618,
         pack_limit: 250,
+        official_map_url: "https://www.khm.at/en/visit/visitor-information/floor-plan/",
         highlights: &["The Peasant Wedding", "The Tower of Babel", "Kunstkammer"],
     },
     MuseumEntry {
@@ -37,6 +39,7 @@ pub const WORLD_MUSEUMS: &[MuseumEntry] = &[
         lat: 48.1915,
         lon: 16.3809,
         pack_limit: 250,
+        official_map_url: "https://www.belvedere.at/en/visit",
         highlights: &["The Kiss (Klimt)", "Schiele", "Baroque Marble Hall"],
     },
     MuseumEntry {
@@ -48,6 +51,7 @@ pub const WORLD_MUSEUMS: &[MuseumEntry] = &[
         lat: 48.2047,
         lon: 16.3682,
         pack_limit: 250,
+        official_map_url: "https://www.albertina.at/en/visit/",
         highlights: &["Young Hare (Durer)", "Monet to Picasso", "State Rooms"],
     },
     MuseumEntry {
@@ -59,6 +63,7 @@ pub const WORLD_MUSEUMS: &[MuseumEntry] = &[
         lat: 48.2026,
         lon: 16.3591,
         pack_limit: 200,
+        official_map_url: "https://www.leopoldmuseum.org/en/visit",
         highlights: &["Egon Schiele Collection", "Gustav Klimt", "Vienna 1900"],
     },
     MuseumEntry {
@@ -70,6 +75,7 @@ pub const WORLD_MUSEUMS: &[MuseumEntry] = &[
         lat: 48.2037,
         lon: 16.3577,
         pack_limit: 150,
+        official_map_url: "https://www.mumok.at/en/visit",
         highlights: &["Pop Art", "Fluxus", "Viennese Actionism"],
     },
     MuseumEntry {
@@ -81,6 +87,7 @@ pub const WORLD_MUSEUMS: &[MuseumEntry] = &[
         lat: 48.2225,
         lon: 16.3595,
         pack_limit: 150,
+        official_map_url: "https://www.palaisliechtenstein.com/en/home.html",
         highlights: &["Rubens", "Van Dyck", "Golden Carriage"],
     },
     // Global flagships
@@ -93,6 +100,7 @@ pub const WORLD_MUSEUMS: &[MuseumEntry] = &[
         lat: 48.8606,
         lon: 2.3376,
         pack_limit: 500,
+        official_map_url: "https://www.louvre.fr/en/visit/map-entrances-directions",
         highlights: &["Mona Lisa", "Winged Victory of Samothrace", "Venus de Milo"],
     },
     MuseumEntry {
@@ -104,6 +112,7 @@ pub const WORLD_MUSEUMS: &[MuseumEntry] = &[
         lat: 48.8600,
         lon: 2.3266,
         pack_limit: 300,
+        official_map_url: "https://www.musee-orsay.fr/en/visit/museum-map",
         highlights: &[
             "Starry Night Over the Rhone",
             "Olympia",
@@ -119,6 +128,7 @@ pub const WORLD_MUSEUMS: &[MuseumEntry] = &[
         lat: 40.4138,
         lon: -3.6921,
         pack_limit: 350,
+        official_map_url: "https://www.museodelprado.es/en/visit-the-museum/museum-map",
         highlights: &[
             "Las Meninas",
             "The Garden of Earthly Delights",
@@ -134,6 +144,7 @@ pub const WORLD_MUSEUMS: &[MuseumEntry] = &[
         lat: 43.7678,
         lon: 11.2553,
         pack_limit: 350,
+        official_map_url: "https://www.uffizi.it/en/the-uffizi/map",
         highlights: &["The Birth of Venus", "Primavera", "Medusa"],
     },
     MuseumEntry {
@@ -145,6 +156,7 @@ pub const WORLD_MUSEUMS: &[MuseumEntry] = &[
         lat: 52.3600,
         lon: 4.8852,
         pack_limit: 350,
+        official_map_url: "https://www.rijksmuseum.nl/en/visit/practical-info/floorplan",
         highlights: &[
             "The Night Watch",
             "The Milkmaid",
@@ -160,6 +172,7 @@ pub const WORLD_MUSEUMS: &[MuseumEntry] = &[
         lat: 51.5194,
         lon: -0.1270,
         pack_limit: 350,
+        official_map_url: "https://www.britishmuseum.org/visit/museum-map",
         highlights: &["Rosetta Stone", "Parthenon Sculptures", "Sutton Hoo"],
     },
     MuseumEntry {
@@ -171,6 +184,7 @@ pub const WORLD_MUSEUMS: &[MuseumEntry] = &[
         lat: 51.5089,
         lon: -0.1283,
         pack_limit: 350,
+        official_map_url: "https://www.nationalgallery.org.uk/visiting/floorplans",
         highlights: &[
             "The Arnolfini Portrait",
             "Sunflowers",
@@ -186,6 +200,7 @@ pub const WORLD_MUSEUMS: &[MuseumEntry] = &[
         lat: 40.7794,
         lon: -73.9632,
         pack_limit: 400,
+        official_map_url: "https://maps.metmuseum.org/",
         highlights: &[
             "Temple of Dendur",
             "Washington Crossing the Delaware",
@@ -201,6 +216,7 @@ pub const WORLD_MUSEUMS: &[MuseumEntry] = &[
         lat: 40.7614,
         lon: -73.9776,
         pack_limit: 300,
+        official_map_url: "https://www.moma.org/visit/plan",
         highlights: &[
             "The Starry Night",
             "Les Demoiselles d'Avignon",
@@ -216,6 +232,7 @@ pub const WORLD_MUSEUMS: &[MuseumEntry] = &[
         lat: 59.9398,
         lon: 30.3146,
         pack_limit: 350,
+        official_map_url: "https://www.hermitagemuseum.org/wps/portal/hermitage/visitus/plans/",
         highlights: &[
             "The Return of the Prodigal Son",
             "Peacock Clock",
@@ -231,6 +248,7 @@ pub const WORLD_MUSEUMS: &[MuseumEntry] = &[
         lat: 52.5086,
         lon: 13.3647,
         pack_limit: 250,
+        official_map_url: "https://www.smb.museum/en/museums-institutions/gemaeldegalerie/plan-your-visit/museum-map/",
         highlights: &[
             "Netherlandish Proverbs",
             "The Man with the Golden Helmet",
@@ -246,6 +264,7 @@ pub const WORLD_MUSEUMS: &[MuseumEntry] = &[
         lat: 47.3702,
         lon: 8.5484,
         pack_limit: 200,
+        official_map_url: "https://www.kunsthaus.ch/en/besuch-planen/orientierung/",
         highlights: &["Giacometti", "Monet Water Lilies", "Chagall"],
     },
 ];
@@ -267,6 +286,8 @@ pub struct MuseumSearchHit {
     pub lat: f64,
     pub lon: f64,
     pub pack_limit: usize,
+    #[serde(default)]
+    pub official_map_url: String,
     pub highlights: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub distance_km: Option<f64>,
@@ -296,6 +317,7 @@ pub fn search_museums(query: Option<&str>, origin: Option<(f64, f64)>) -> Vec<Mu
             lat: m.lat,
             lon: m.lon,
             pack_limit: m.pack_limit,
+            official_map_url: m.official_map_url.to_string(),
             highlights: m.highlights.iter().map(|s| (*s).to_string()).collect(),
             distance_km: origin.map(|(la, lo)| haversine_m(la, lo, m.lat, m.lon) / 1000.0),
         })

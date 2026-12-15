@@ -191,6 +191,7 @@
         </div>
         <div class="row" style="gap:4px">
           <div id="fpLevels" class="row" style="gap:4px"></div>
+          <a id="fpOfficialMap" href="#" target="_blank" rel="noopener" style="display:none;text-decoration:none"><button class="sm" type="button">Official Map</button></a>
           <button class="sm" id="fpPinsBtn" onclick="toggleFpPins()" style="display:none">Pins: Off</button>
           <button class="sm" id="fpZoomInBtn" onclick="fpZoomBy(1.35)">+</button>
           <button class="sm" id="fpZoomOutBtn" onclick="fpZoomBy(0.74)">-</button>
@@ -879,6 +880,11 @@ function renderMuseumList() {
 async function selectMuseum(slug) {
   const m = allMuseums.find(x => x.slug === slug);
   if (m) document.getElementById('place').value = m.name;
+  const mapLink = document.getElementById('fpOfficialMap');
+  if (mapLink) {
+    if (m && m.official_map_url) { mapLink.href = m.official_map_url; mapLink.style.display = 'inline-block'; }
+    else { mapLink.style.display = 'none'; }
+  }
   const sel = document.getElementById('museumSlug');
   if ([...sel.options].some(o => o.value === slug)) sel.value = slug;
   const r = await fetch(`/api/museums/${slug}/floorplan`);
